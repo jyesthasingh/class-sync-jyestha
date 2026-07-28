@@ -14,7 +14,145 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      points: {
+        Row: {
+          category: string
+          conflict_group: string | null
+          content: string
+          created_at: string
+          due_date: string | null
+          id: string
+          session_id: string
+          source_id: string | null
+        }
+        Insert: {
+          category: string
+          conflict_group?: string | null
+          content: string
+          created_at?: string
+          due_date?: string | null
+          id?: string
+          session_id: string
+          source_id?: string | null
+        }
+        Update: {
+          category?: string
+          conflict_group?: string | null
+          content?: string
+          created_at?: string
+          due_date?: string | null
+          id?: string
+          session_id?: string
+          source_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "points_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "points_source_id_fkey"
+            columns: ["source_id"]
+            isOneToOne: false
+            referencedRelation: "sources"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sessions: {
+        Row: {
+          created_at: string
+          id: string
+          session_date: string
+          subject_id: string
+          topic: string | null
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          session_date: string
+          subject_id: string
+          topic?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          session_date?: string
+          subject_id?: string
+          topic?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sessions_subject_id_fkey"
+            columns: ["subject_id"]
+            isOneToOne: false
+            referencedRelation: "subjects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sources: {
+        Row: {
+          content: string
+          contributor: string
+          created_at: string
+          id: string
+          image_url: string | null
+          kind: string
+          session_id: string
+        }
+        Insert: {
+          content: string
+          contributor?: string
+          created_at?: string
+          id?: string
+          image_url?: string | null
+          kind?: string
+          session_id: string
+        }
+        Update: {
+          content?: string
+          contributor?: string
+          created_at?: string
+          id?: string
+          image_url?: string | null
+          kind?: string
+          session_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sources_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subjects: {
+        Row: {
+          accent: string
+          created_at: string
+          id: string
+          name: string
+        }
+        Insert: {
+          accent?: string
+          created_at?: string
+          id?: string
+          name: string
+        }
+        Update: {
+          accent?: string
+          created_at?: string
+          id?: string
+          name?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
