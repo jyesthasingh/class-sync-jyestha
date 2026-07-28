@@ -1,0 +1,164 @@
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
+
+const GATEWAY = "https://ai.gateway.lovable.dev/v1/chat/completions";
+const MODEL = "google/gemini-3.6-flash";
+
+type ChatContent =
+  | string
+  | Array<
+      | { type: "text"; text: string }
+      | { type: "image_url"; image_url: { url: string } }
+    >;
+
+export async function callGateway(messages: Array<{ role: string; content: ChatContent }>) {
+  const apiKey = process.env.LOVABLE_API_KEY;
+  if (!apiKey) throw new Error("AI is not configured for this project.");
+
+  const response = await fetch(GATEWAY, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Lovable-API-Key": apiKey,
+    },
+    body: JSON.stringify({ model: MODEL, messages }),
+  });
+
+  if (response.status === 429) {
+    throw new Error("Too many requests right now — please try again in a moment.");
+  }
+  if (response.status === 402) {
+    throw new Error("The AI workspace is out of credits. Add credits to keep using extraction.");
+  }
+  if (!response.ok) {
+    const detail = await response.text();
+    console.error("[ai-gateway]", response.status, detail);
+    throw new Error("The AI service could not process this request.");
+  }
+
+  const json = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  return json.choices?.[0]?.message?.content ?? "";
+}
+
+export function parseJsonBlock<T>(raw: string, fallback: T): T {
+  const cleaned = raw
+    .replace(/^```(?:json)?/i, "")
+    .replace(/```$/, "")
+    .trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start === -1 || end === -1) return fallback;
+  try {
+    return JSON.parse(cleaned.slice(start, end + 1)) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function serverSupabase() {
+  const url = process.env.SUPABASE_URL!;
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY!;
+  return createClient<Database>(url, key, {
+    auth: { persistSession: false },
+    global: {
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        if (key.startsWith("sb_") && headers.get("Authorization") === `Bearer ${key}`) {
+          headers.delete("Authorization");
+        }
+        headers.set("apikey", key);
+        return fetch(input, { ...init, headers });
+      },
+    },
+  });
+}
+
+export async function extractHandwrittenText(imageDataUrl: string) {
+  const raw = await callGateway([
+    {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "Transcribe these handwritten lecture notes into plain text. Preserve bullet structure, abbreviations, numbers and dates exactly as written. Do not summarise, do not add commentary. Return only the transcription.",
+        },
+        { type: "image_url", image_url: { url: imageDataUrl } },
+      ],
+    },
+  ]);
+  return raw.trim();
+}
+
+type ExistingPoint = {
+  id: string;
+  category: string;
+  content: string;
+  due_date: string | null;
+  conflict_group: string | null;
+};
+
+export type SynthesisResult = {
+  points: Array<{
+    category: "concept" | "example" | "deadline" | "announcement";
+    content: string;
+    due_date: string | null;
+    conflicts_with: string | null;
+  }>;
+};
+
+export async function synthesiseSource(args: {
+  topic: string;
+  sessionDate: string;
+  existing: ExistingPoint[];
+  newText: string;
+}) {
+  const existingBlock = args.existing.length
+    ? args.existing
+        .map(
+          (p) =>
+            `- id=${p.id} | ${p.category}${p.due_date ? ` | due ${p.due_date}` : ""} | ${p.content}`,
+        )
+        .join("\n")
+    : "(the consolidated note is currently empty)";
+
+  const raw = await callGateway([
+    {
+      role: "system",
+      content:
+        "You maintain a shared, consolidated class note built from many students' contributions. You merge a new source into an existing consolidated list of points without ever deleting or rewriting existing points.",
+    },
+    {
+      role: "user",
+      content: `Session: ${args.topic || "Untitled"} on ${args.sessionDate}.
+
+EXISTING CONSOLIDATED POINTS:
+${existingBlock}
+
+NEW SOURCE TEXT:
+"""
+${args.newText}
+"""
+
+Task: return ONLY the points from the new source that add something not already covered above.
+
+Rules:
+- Deduplicate aggressively: if the new source repeats an existing point in different words, omit it.
+- category must be one of: "concept" (ideas, frameworks, formulas), "example" (cases, companies, worked examples), "deadline" (anything with a submission/test/quiz date), "announcement" (logistics, guest lectures, room or schedule changes with no due date).
+- For deadlines, set due_date to an ISO date (YYYY-MM-DD) inferred relative to the session date ${args.sessionDate}; use null if genuinely unknown.
+- If a new point CONTRADICTS an existing point (e.g. a different date for the same deliverable, a different formula or figure), still include it and set "conflicts_with" to that existing point's id. Never resolve the contradiction yourself.
+- Otherwise set "conflicts_with" to null.
+- Write each point as one clear, self-contained sentence.
+
+Respond with JSON only:
+{"points":[{"category":"concept","content":"...","due_date":null,"conflicts_with":null}]}`,
+    },
+  ]);
+
+  const parsed = parseJsonBlock<SynthesisResult>(raw, { points: [] });
+  const valid = new Set(["concept", "example", "deadline", "announcement"]);
+  return (parsed.points ?? []).filter(
+    (p) => p && typeof p.content === "string" && p.content.trim() && valid.has(p.category),
+  );
+}

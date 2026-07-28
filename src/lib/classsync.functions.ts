@@ -1,0 +1,151 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import {
+  extractHandwrittenText,
+  serverSupabase,
+  synthesiseSource,
+} from "./ai.server";
+
+export const extractNotesFromPhoto = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z
+      .object({ imageDataUrl: z.string().min(32).max(9_000_000) })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    const text = await extractHandwrittenText(data.imageDataUrl);
+    return { text };
+  });
+
+export const contributeSource = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        sessionId: z.string().uuid(),
+        contributor: z.string().trim().min(1).max(60),
+        kind: z.enum(["text", "photo"]),
+        content: z.string().trim().min(10).max(20000),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    const supabase = serverSupabase();
+
+    const { data: session, error: sessionError } = await supabase
+      .from("sessions")
+      .select("id, session_date, topic")
+      .eq("id", data.sessionId)
+      .maybeSingle();
+    if (sessionError) throw new Error(sessionError.message);
+    if (!session) throw new Error("That session no longer exists.");
+
+    const { data: existing, error: existingError } = await supabase
+      .from("points")
+      .select("id, category, content, due_date, conflict_group")
+      .eq("session_id", data.sessionId);
+    if (existingError) throw new Error(existingError.message);
+
+    const { data: source, error: sourceError } = await supabase
+      .from("sources")
+      .insert({
+        session_id: data.sessionId,
+        contributor: data.contributor,
+        kind: data.kind,
+        content: data.content,
+        image_url: data.kind === "photo" ? "photo-upload" : null,
+      })
+      .select("id")
+      .single();
+    if (sourceError) throw new Error(sourceError.message);
+
+    const synthesised = await synthesiseSource({
+      topic: session.topic ?? "",
+      sessionDate: session.session_date,
+      existing: existing ?? [],
+      newText: data.content,
+    });
+
+    const existingById = new Map((existing ?? []).map((p) => [p.id, p]));
+    const rows: Array<{
+      session_id: string;
+      source_id: string;
+      category: string;
+      content: string;
+      due_date: string | null;
+      conflict_group: string | null;
+    }> = [];
+    const groupUpdates: Array<{ id: string; group: string }> = [];
+
+    for (const point of synthesised) {
+      let group: string | null = null;
+      const target = point.conflicts_with ? existingById.get(point.conflicts_with) : undefined;
+      if (target) {
+        group = target.conflict_group ?? `c-${target.id.slice(0, 8)}-${Date.now()}`;
+        if (!target.conflict_group) groupUpdates.push({ id: target.id, group });
+      }
+      rows.push({
+        session_id: data.sessionId,
+        source_id: source.id,
+        category: point.category,
+        content: point.content.trim(),
+        due_date: point.category === "deadline" ? (point.due_date ?? null) : null,
+        conflict_group: group,
+      });
+    }
+
+    for (const update of groupUpdates) {
+      await supabase.from("points").update({ conflict_group: update.group }).eq("id", update.id);
+    }
+
+    if (rows.length) {
+      const { error: insertError } = await supabase.from("points").insert(rows);
+      if (insertError) throw new Error(insertError.message);
+    }
+
+    return {
+      added: rows.length,
+      conflicts: rows.filter((r) => r.conflict_group).length,
+    };
+  });
+
+export const createSession = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        subjectId: z.string().uuid(),
+        sessionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        topic: z.string().trim().max(160).optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    const supabase = serverSupabase();
+
+    const { data: existing, error: findError } = await supabase
+      .from("sessions")
+      .select("id")
+      .eq("subject_id", data.subjectId)
+      .eq("session_date", data.sessionDate)
+      .maybeSingle();
+    if (findError) throw new Error(findError.message);
+
+    if (existing) {
+      if (data.topic) {
+        await supabase.from("sessions").update({ topic: data.topic }).eq("id", existing.id);
+      }
+      return { id: existing.id, created: false };
+    }
+
+    const { data: created, error: createError } = await supabase
+      .from("sessions")
+      .insert({
+        subject_id: data.subjectId,
+        session_date: data.sessionDate,
+        topic: data.topic || null,
+      })
+      .select("id")
+      .single();
+    if (createError) throw new Error(createError.message);
+
+    return { id: created.id, created: true };
+  });
