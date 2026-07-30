@@ -3,15 +3,14 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CalendarDays,
-  Camera,
   ChevronLeft,
-  Keyboard,
   Megaphone,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import { ContributeDialog } from "@/components/contribute-dialog";
+import { EditSessionDialog } from "@/components/edit-session-dialog";
+import { SourceCard } from "@/components/source-card";
 import {
   formatDate,
   sessionQuery,
@@ -147,8 +146,9 @@ function SessionDetail() {
             {new Set(sources.map((source) => source.contributor)).size} contributors
           </span>
         </div>
-        <div className="mt-6">
+        <div className="mt-6 flex flex-wrap items-center gap-2">
           <ContributeDialog sessionId={session.id} />
+          <EditSessionDialog session={session} />
         </div>
       </header>
 
@@ -233,31 +233,13 @@ function SessionDetail() {
       <section className="paper-panel mt-6 p-8">
         <h2 className="ink-title text-2xl">Sources ({sources.length})</h2>
         <div className="mt-4 space-y-4">
-          {sources.map((source) => (
-            <article key={source.id} className="rounded-lg border border-rule bg-background/50 p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold">{source.contributor}</span>
-                <Badge variant="secondary" className="gap-1 text-[10px]">
-                  {source.kind === "photo" ? (
-                    <Camera className="size-3" />
-                  ) : (
-                    <Keyboard className="size-3" />
-                  )}
-                  {source.kind === "photo" ? "photo · text extracted" : "typed"}
-                </Badge>
-              </div>
-              {source.kind === "photo" ? (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Transcribed from a photo of handwritten notes and reviewed by the contributor
-                  before submitting.
-                </p>
-              ) : null}
-              <Separator className="my-3" />
-              <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
-                {source.content}
-              </p>
-            </article>
-          ))}
+          {sources.length ? (
+            sources.map((source) => <SourceCard key={source.id} source={source} />)
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No sources yet — contribute the first set of notes.
+            </p>
+          )}
         </div>
       </section>
     </div>
