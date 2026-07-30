@@ -164,3 +164,69 @@ Respond with JSON only:
     (p) => p && typeof p.content === "string" && p.content.trim() && valid.has(p.category),
   );
 }
+
+type SourceForConsolidation = { id: string; contributor: string; content: string };
+
+type ReconsolidationResult = {
+  points: Array<{
+    category: "concept" | "example" | "deadline" | "announcement";
+    content: string;
+    due_date: string | null;
+    source: number | null;
+    conflict_group: string | null;
+  }>;
+};
+
+/**
+ * Rebuilds the whole consolidated note for a session from every source it
+ * still has. Used after a source is edited or removed so nothing stale is left
+ * behind.
+ */
+export async function reconsolidateSession(args: {
+  topic: string;
+  sessionDate: string;
+  sources: SourceForConsolidation[];
+}) {
+  if (!args.sources.length) return [];
+
+  const sourcesBlock = args.sources
+    .map(
+      (source, index) =>
+        `SOURCE ${index + 1} (contributed by ${source.contributor}):\n"""\n${source.content}\n"""`,
+    )
+    .join("\n\n");
+
+  const raw = await callGateway([
+    {
+      role: "system",
+      content:
+        "You maintain a shared, consolidated class note built from many students' contributions. You merge every source into one deduplicated list of points and never silently resolve contradictions between sources.",
+    },
+    {
+      role: "user",
+      content: `Session: ${args.topic || "Untitled"} on ${args.sessionDate}.
+
+${sourcesBlock}
+
+Task: rebuild the complete consolidated note from ALL sources above.
+
+Rules:
+- Deduplicate aggressively: when several sources say the same thing, emit one point and attribute it to the earliest source that says it.
+- "source" must be the 1-based number of the source the point comes from.
+- category must be one of: "concept" (ideas, frameworks, formulas), "example" (cases, companies, worked examples), "deadline" (anything with a submission/test/quiz date), "announcement" (logistics, guest lectures, room or schedule changes with no due date).
+- For deadlines, set due_date to an ISO date (YYYY-MM-DD) inferred relative to the session date ${args.sessionDate}; use null if genuinely unknown.
+- If two sources CONTRADICT each other (e.g. different dates for the same deliverable, different formulas or figures), emit BOTH points and give them the SAME "conflict_group" string (e.g. "g1"). Never pick a winner.
+- Points that are not contradicted have "conflict_group": null.
+- Write each point as one clear, self-contained sentence.
+
+Respond with JSON only:
+{"points":[{"category":"concept","content":"...","due_date":null,"source":1,"conflict_group":null}]}`,
+    },
+  ]);
+
+  const parsed = parseJsonBlock<ReconsolidationResult>(raw, { points: [] });
+  const valid = new Set(["concept", "example", "deadline", "announcement"]);
+  return (parsed.points ?? []).filter(
+    (p) => p && typeof p.content === "string" && p.content.trim() && valid.has(p.category),
+  );
+}
