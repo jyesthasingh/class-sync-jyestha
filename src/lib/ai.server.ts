@@ -57,9 +57,11 @@ export function parseJsonBlock<T>(raw: string, fallback: T): T {
   }
 }
 
+// Server-only writer: uses the service role so that anonymous clients do not
+// need permissive INSERT/UPDATE policies. All callers validate input first.
 export function serverSupabase() {
   const url = process.env.SUPABASE_URL!;
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY!;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
   return createClient<Database>(url, key, {
     auth: { persistSession: false },
     global: {
