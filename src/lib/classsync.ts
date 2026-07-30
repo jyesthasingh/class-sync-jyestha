@@ -133,3 +133,12 @@ export const deadlinesQuery = queryOptions({
     };
   },
 });
+
+export const subjectsQuery = queryOptions({
+  queryKey: ["subjects"],
+  queryFn: async () => {
+    const { data, error } = await supabase.from("subjects").select("*").order("name");
+    if (error) throw error;
+    return (data ?? []) as Subject[];
+  },
+});
