@@ -149,3 +149,123 @@ export const createSession = createServerFn({ method: "POST" })
 
     return { id: created.id, created: true };
   });
+
+export const updateSession = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        sessionId: z.string().uuid(),
+        subjectId: z.string().uuid(),
+        sessionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        topic: z.string().trim().max(160).optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    const supabase = serverSupabase();
+
+    const { data: clash, error: clashError } = await supabase
+      .from("sessions")
+      .select("id")
+      .eq("subject_id", data.subjectId)
+      .eq("session_date", data.sessionDate)
+      .neq("id", data.sessionId)
+      .maybeSingle();
+    if (clashError) throw new Error(clashError.message);
+    if (clash) throw new Error("Another session already exists for that subject and date.");
+
+    const { error } = await supabase
+      .from("sessions")
+      .update({
+        subject_id: data.subjectId,
+        session_date: data.sessionDate,
+        topic: data.topic?.trim() || null,
+      })
+      .eq("id", data.sessionId);
+    if (error) throw new Error(error.message);
+
+    return { ok: true };
+  });
+
+export const updateSource = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        sourceId: z.string().uuid(),
+        content: z.string().trim().min(10).max(20000),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    const supabase = serverSupabase();
+
+    const { data: source, error: findError } = await supabase
+      .from("sources")
+      .select("id, session_id")
+      .eq("id", data.sourceId)
+      .maybeSingle();
+    if (findError) throw new Error(findError.message);
+    if (!source) throw new Error("That source no longer exists.");
+
+    const { error } = await supabase
+      .from("sources")
+      .update({ content: data.content })
+      .eq("id", data.sourceId);
+    if (error) throw new Error(error.message);
+
+    const { rebuildSessionPoints } = await import("./session-edit.server");
+    return rebuildSessionPoints(source.session_id);
+  });
+
+export const deleteSource = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z.object({ sourceId: z.string().uuid() }).parse(input),
+  )
+  .handler(async ({ data }) => {
+    const supabase = serverSupabase();
+
+    const { data: source, error: findError } = await supabase
+      .from("sources")
+      .select("id, session_id")
+      .eq("id", data.sourceId)
+      .maybeSingle();
+    if (findError) throw new Error(findError.message);
+    if (!source) throw new Error("That source no longer exists.");
+
+    const { error: pointsError } = await supabase
+      .from("points")
+      .delete()
+      .eq("source_id", data.sourceId);
+    if (pointsError) throw new Error(pointsError.message);
+
+    const { error } = await supabase.from("sources").delete().eq("id", data.sourceId);
+    if (error) throw new Error(error.message);
+
+    const { rebuildSessionPoints } = await import("./session-edit.server");
+    return rebuildSessionPoints(source.session_id);
+  });
+
+export const deleteSession = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z.object({ sessionId: z.string().uuid() }).parse(input),
+  )
+  .handler(async ({ data }) => {
+    const supabase = serverSupabase();
+
+    const { error: pointsError } = await supabase
+      .from("points")
+      .delete()
+      .eq("session_id", data.sessionId);
+    if (pointsError) throw new Error(pointsError.message);
+
+    const { error: sourcesError } = await supabase
+      .from("sources")
+      .delete()
+      .eq("session_id", data.sessionId);
+    if (sourcesError) throw new Error(sourcesError.message);
+
+    const { error } = await supabase.from("sessions").delete().eq("id", data.sessionId);
+    if (error) throw new Error(error.message);
+
+    return { ok: true };
+  });
