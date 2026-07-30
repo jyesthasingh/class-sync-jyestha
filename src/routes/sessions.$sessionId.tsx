@@ -146,8 +146,9 @@ function SessionDetail() {
             {new Set(sources.map((source) => source.contributor)).size} contributors
           </span>
         </div>
-        <div className="mt-6">
+        <div className="mt-6 flex flex-wrap items-center gap-2">
           <ContributeDialog sessionId={session.id} />
+          <EditSessionDialog session={session} />
         </div>
       </header>
 
