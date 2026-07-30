@@ -3,15 +3,14 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CalendarDays,
-  Camera,
   ChevronLeft,
-  Keyboard,
   Megaphone,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import { ContributeDialog } from "@/components/contribute-dialog";
+import { EditSessionDialog } from "@/components/edit-session-dialog";
+import { SourceCard } from "@/components/source-card";
 import {
   formatDate,
   sessionQuery,
