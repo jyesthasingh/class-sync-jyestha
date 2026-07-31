@@ -148,7 +148,7 @@ function SessionDetail() {
         </div>
         <div className="mt-6 flex flex-wrap items-center gap-2">
           <ContributeDialog sessionId={session.id} />
-          <EditSessionDialog session={session} />
+          <EditSessionDialog session={session} subjectName={session.subjects?.name ?? ""} />
         </div>
       </header>
 
