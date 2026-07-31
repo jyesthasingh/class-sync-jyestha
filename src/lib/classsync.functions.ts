@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import {
   extractHandwrittenText,
+  orderPhotoPages,
   serverSupabase,
   synthesiseSource,
 } from "./ai.server";
@@ -16,6 +17,17 @@ export const extractNotesFromPhoto = createServerFn({ method: "POST" })
     const text = await extractHandwrittenText(data.imageDataUrl);
     return { text };
   });
+
+export const detectPhotoOrder = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        pages: z.array(z.object({ text: z.string().max(20000) })).min(2).max(12),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => orderPhotoPages(data.pages));
+
 
 export const contributeSource = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
