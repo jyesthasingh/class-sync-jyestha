@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ImagePlus, Loader2, Sparkles, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ImagePlus, Loader2, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { contributeSource, extractNotesFromPhoto } from "@/lib/classsync.functions";
+import {
+  contributeSource,
+  detectPhotoOrder,
+  extractNotesFromPhoto,
+} from "@/lib/classsync.functions";
 
 type PhotoItem = {
   id: string;
@@ -27,6 +31,7 @@ type PhotoItem = {
   error?: string;
 };
 
+
 export function ContributeDialog({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"text" | "photo">("text");
@@ -34,17 +39,64 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
   const [text, setText] = useState("");
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [ordering, setOrdering] = useState(false);
+  const [orderReason, setOrderReason] = useState("");
+  const orderedSignature = useRef<string>("");
   const fileRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
 
   const extractFn = useServerFn(extractNotesFromPhoto);
   const contributeFn = useServerFn(contributeSource);
+  const orderFn = useServerFn(detectPhotoOrder);
 
   const photoText = photos
     .map((photo) => photo.text.trim())
     .filter(Boolean)
     .join("\n\n");
   const extracting = photos.some((photo) => photo.status === "reading");
+
+  // Once every photo in the batch has been transcribed, ask the AI for a likely
+  // reading order. The user can still reorder manually before submitting.
+  useEffect(() => {
+    const ready = photos.filter((photo) => photo.status === "ready" && photo.text.trim());
+    if (extracting || ready.length < 2 || ready.length !== photos.length) return;
+    const signature = photos.map((photo) => photo.id).join("|");
+    if (orderedSignature.current === signature) return;
+    orderedSignature.current = signature;
+
+    let cancelled = false;
+    setOrdering(true);
+    orderFn({ data: { pages: photos.map((photo) => ({ text: photo.text })) } })
+      .then((result) => {
+        if (cancelled) return;
+        const order = result.order ?? [];
+        if (order.length === photos.length) {
+          setPhotos((current) =>
+            order.length === current.length ? order.map((index) => current[index]) : current,
+          );
+          setOrderReason(result.reason ?? "");
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setOrdering(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [photos, extracting, orderFn]);
+
+  const movePhoto = (index: number, direction: -1 | 1) =>
+    setPhotos((current) => {
+      const target = index + direction;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      [next[index], next[target]] = [next[target], next[index]];
+      orderedSignature.current = next.map((photo) => photo.id).join("|");
+      return next;
+    });
+
 
   const submission = useMutation({
     mutationFn: () =>
@@ -68,6 +120,8 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
       setOpen(false);
       setText("");
       setPhotos([]);
+      setOrderReason("");
+      orderedSignature.current = "";
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -109,7 +163,7 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
   };
 
   const body = mode === "photo" ? photoText : text;
-  const canSubmit = body.trim().length >= 10 && !submission.isPending && !extracting;
+  const canSubmit = body.trim().length >= 10 && !submission.isPending && !extracting && !ordering;
 
 
   return (
@@ -199,6 +253,23 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
                 </p>
               </div>
 
+              {photos.length > 1 ? (
+                <p className="flex items-center gap-2 rounded-md bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
+                  {ordering ? (
+                    <>
+                      <Loader2 className="size-3.5 animate-spin" /> Working out the page order…
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="size-3.5 text-primary" />
+                      {orderReason
+                        ? `Proposed page order: ${orderReason} Reorder below if it's wrong.`
+                        : "Photos are in their proposed reading order — reorder below if it's wrong."}
+                    </>
+                  )}
+                </p>
+              ) : null}
+
               {photos.map((photo, index) => (
                 <div key={photo.id} className="space-y-2 rounded-md border border-rule p-3">
                   <div className="flex items-center justify-between gap-2">
@@ -207,20 +278,47 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
                       className="flex items-center gap-1.5"
                     >
                       <Sparkles className="size-3.5 text-primary" />
-                      Photo {index + 1} — edit anything the reader got wrong
+                      Page {index + 1} of {photos.length} — edit anything the reader got wrong
                     </Label>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() =>
-                        setPhotos((current) => current.filter((item) => item.id !== photo.id))
-                      }
-                      aria-label={`Remove photo ${index + 1}`}
-                    >
-                      <X className="size-4" />
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      {photos.length > 1 ? (
+                        <>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={index === 0}
+                            onClick={() => movePhoto(index, -1)}
+                            aria-label={`Move page ${index + 1} earlier`}
+                          >
+                            <ArrowUp className="size-4" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={index === photos.length - 1}
+                            onClick={() => movePhoto(index, 1)}
+                            aria-label={`Move page ${index + 1} later`}
+                          >
+                            <ArrowDown className="size-4" />
+                          </Button>
+                        </>
+                      ) : null}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() =>
+                          setPhotos((current) => current.filter((item) => item.id !== photo.id))
+                        }
+                        aria-label={`Remove page ${index + 1}`}
+                      >
+                        <X className="size-4" />
+                      </Button>
+                    </div>
                   </div>
+
                   <img
                     src={photo.preview}
                     alt={`Uploaded handwritten lecture notes, photo ${index + 1}`}
