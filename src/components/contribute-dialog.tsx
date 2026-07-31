@@ -120,6 +120,8 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
       setOpen(false);
       setText("");
       setPhotos([]);
+      setOrderReason("");
+      orderedSignature.current = "";
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -161,7 +163,7 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
   };
 
   const body = mode === "photo" ? photoText : text;
-  const canSubmit = body.trim().length >= 10 && !submission.isPending && !extracting;
+  const canSubmit = body.trim().length >= 10 && !submission.isPending && !extracting && !ordering;
 
 
   return (
