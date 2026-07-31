@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ImagePlus, Loader2, Sparkles, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ImagePlus, Loader2, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { contributeSource, extractNotesFromPhoto } from "@/lib/classsync.functions";
+import {
+  contributeSource,
+  detectPhotoOrder,
+  extractNotesFromPhoto,
+} from "@/lib/classsync.functions";
 
 type PhotoItem = {
   id: string;
@@ -26,6 +30,7 @@ type PhotoItem = {
   status: "reading" | "ready" | "error";
   error?: string;
 };
+
 
 export function ContributeDialog({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
