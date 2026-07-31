@@ -39,17 +39,64 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
   const [text, setText] = useState("");
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [ordering, setOrdering] = useState(false);
+  const [orderReason, setOrderReason] = useState("");
+  const orderedSignature = useRef<string>("");
   const fileRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
 
   const extractFn = useServerFn(extractNotesFromPhoto);
   const contributeFn = useServerFn(contributeSource);
+  const orderFn = useServerFn(detectPhotoOrder);
 
   const photoText = photos
     .map((photo) => photo.text.trim())
     .filter(Boolean)
     .join("\n\n");
   const extracting = photos.some((photo) => photo.status === "reading");
+
+  // Once every photo in the batch has been transcribed, ask the AI for a likely
+  // reading order. The user can still reorder manually before submitting.
+  useEffect(() => {
+    const ready = photos.filter((photo) => photo.status === "ready" && photo.text.trim());
+    if (extracting || ready.length < 2 || ready.length !== photos.length) return;
+    const signature = photos.map((photo) => photo.id).join("|");
+    if (orderedSignature.current === signature) return;
+    orderedSignature.current = signature;
+
+    let cancelled = false;
+    setOrdering(true);
+    orderFn({ data: { pages: photos.map((photo) => ({ text: photo.text })) } })
+      .then((result) => {
+        if (cancelled) return;
+        const order = result.order ?? [];
+        if (order.length === photos.length) {
+          setPhotos((current) =>
+            order.length === current.length ? order.map((index) => current[index]) : current,
+          );
+          setOrderReason(result.reason ?? "");
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setOrdering(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [photos, extracting, orderFn]);
+
+  const movePhoto = (index: number, direction: -1 | 1) =>
+    setPhotos((current) => {
+      const target = index + direction;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      [next[index], next[target]] = [next[target], next[index]];
+      orderedSignature.current = next.map((photo) => photo.id).join("|");
+      return next;
+    });
+
 
   const submission = useMutation({
     mutationFn: () =>
