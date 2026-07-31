@@ -19,27 +19,32 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { contributeSource, extractNotesFromPhoto } from "@/lib/classsync.functions";
 
+type PhotoItem = {
+  id: string;
+  preview: string;
+  text: string;
+  status: "reading" | "ready" | "error";
+  error?: string;
+};
+
 export function ContributeDialog({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"text" | "photo">("text");
   const [contributor, setContributor] = useState("");
   const [text, setText] = useState("");
-  const [preview, setPreview] = useState<string | null>(null);
-  const [extracted, setExtracted] = useState("");
+  const [photos, setPhotos] = useState<PhotoItem[]>([]);
+  const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
 
   const extractFn = useServerFn(extractNotesFromPhoto);
   const contributeFn = useServerFn(contributeSource);
 
-  const extraction = useMutation({
-    mutationFn: (imageDataUrl: string) => extractFn({ data: { imageDataUrl } }),
-    onSuccess: (result) => {
-      setExtracted(result.text);
-      toast.success("Text extracted — please review and correct it before submitting.");
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
+  const photoText = photos
+    .map((photo) => photo.text.trim())
+    .filter(Boolean)
+    .join("\n\n");
+  const extracting = photos.some((photo) => photo.status === "reading");
 
   const submission = useMutation({
     mutationFn: () =>
@@ -48,7 +53,7 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
           sessionId,
           contributor: contributor.trim() || "Anonymous",
           kind: mode,
-          content: (mode === "photo" ? extracted : text).trim(),
+          content: (mode === "photo" ? photoText : text).trim(),
         },
       }),
     onSuccess: async (result) => {
@@ -62,28 +67,50 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
       );
       setOpen(false);
       setText("");
-      setExtracted("");
-      setPreview(null);
+      setPhotos([]);
     },
     onError: (error: Error) => toast.error(error.message),
   });
 
-  const onFile = (file: File) => {
-    if (file.size > 6_000_000) {
-      toast.error("That image is too large — please use one under 6 MB.");
-      return;
+  const updatePhoto = (id: string, patch: Partial<PhotoItem>) =>
+    setPhotos((current) =>
+      current.map((photo) => (photo.id === id ? { ...photo, ...patch } : photo)),
+    );
+
+  const addFiles = (files: File[]) => {
+    const images = files.filter((file) => file.type.startsWith("image/"));
+    if (!images.length) return;
+
+    for (const file of images) {
+      if (file.size > 6_000_000) {
+        toast.error(`"${file.name}" is too large — please use images under 6 MB.`);
+        continue;
+      }
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const dataUrl = String(reader.result);
+        setPhotos((current) => [
+          ...current,
+          { id, preview: dataUrl, text: "", status: "reading" },
+        ]);
+        try {
+          const result = await extractFn({ data: { imageDataUrl: dataUrl } });
+          updatePhoto(id, { text: result.text, status: "ready" });
+        } catch (error) {
+          updatePhoto(id, {
+            status: "error",
+            error: (error as Error).message || "Could not read this photo.",
+          });
+        }
+      };
+      reader.readAsDataURL(file);
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result);
-      setPreview(dataUrl);
-      extraction.mutate(dataUrl);
-    };
-    reader.readAsDataURL(file);
   };
 
-  const body = mode === "photo" ? extracted : text;
-  const canSubmit = body.trim().length >= 10 && !submission.isPending && !extraction.isPending;
+  const body = mode === "photo" ? photoText : text;
+  const canSubmit = body.trim().length >= 10 && !submission.isPending && !extracting;
+
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
