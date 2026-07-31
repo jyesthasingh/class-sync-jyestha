@@ -230,3 +230,45 @@ Respond with JSON only:
     (p) => p && typeof p.content === "string" && p.content.trim() && valid.has(p.category),
   );
 }
+
+/**
+ * Given the OCR text of several photos uploaded together, propose the most
+ * likely reading order (page numbers, handwritten numbering, topic continuity).
+ * Best-effort only — the user can override it in the review step.
+ */
+export async function orderPhotoPages(pages: Array<{ text: string }>) {
+  const fallback = pages.map((_, index) => index);
+  if (pages.length < 2) return { order: fallback, reason: "" };
+
+  const block = pages
+    .map((page, index) => `PHOTO ${index + 1}:\n"""\n${page.text.slice(0, 4000)}\n"""`)
+    .join("\n\n");
+
+  const raw = await callGateway([
+    {
+      role: "system",
+      content:
+        "You reconstruct the reading order of photographed handwritten lecture-note pages.",
+    },
+    {
+      role: "user",
+      content: `${block}
+
+Task: propose the most likely reading order of these ${pages.length} photos.
+
+Use cues such as visible page or slide numbers, handwritten numbering, and topic continuity (a page that starts mid-sentence or mid-topic follows the page it continues from).
+
+Respond with JSON only:
+{"order":[1,2,3],"reason":"one short sentence"}
+where "order" lists every photo number exactly once, first page first.`,
+    },
+  ]);
+
+  const parsed = parseJsonBlock<{ order?: number[]; reason?: string }>(raw, {});
+  const zeroBased = (parsed.order ?? [])
+    .map((n) => Number(n) - 1)
+    .filter((n) => Number.isInteger(n) && n >= 0 && n < pages.length);
+  const unique = Array.from(new Set(zeroBased));
+  if (unique.length !== pages.length) return { order: fallback, reason: "" };
+  return { order: unique, reason: typeof parsed.reason === "string" ? parsed.reason : "" };
+}
