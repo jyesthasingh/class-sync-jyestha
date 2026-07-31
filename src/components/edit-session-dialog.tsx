@@ -27,19 +27,19 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SubjectCombobox } from "@/components/subject-combobox";
 import { subjectsQuery, type Session } from "@/lib/classsync";
 import { deleteSession, updateSession } from "@/lib/classsync.functions";
 
-export function EditSessionDialog({ session }: { session: Session }) {
+export function EditSessionDialog({
+  session,
+  subjectName: initialSubjectName,
+}: {
+  session: Session;
+  subjectName: string;
+}) {
   const [open, setOpen] = useState(false);
-  const [subjectId, setSubjectId] = useState(session.subject_id);
+  const [subjectName, setSubjectName] = useState(initialSubjectName);
   const [sessionDate, setSessionDate] = useState(session.session_date);
   const [topic, setTopic] = useState(session.topic ?? "");
   const queryClient = useQueryClient();
@@ -51,17 +51,17 @@ export function EditSessionDialog({ session }: { session: Session }) {
 
   useEffect(() => {
     if (!open) return;
-    setSubjectId(session.subject_id);
+    setSubjectName(initialSubjectName);
     setSessionDate(session.session_date);
     setTopic(session.topic ?? "");
-  }, [open, session.subject_id, session.session_date, session.topic]);
+  }, [open, initialSubjectName, session.session_date, session.topic]);
 
   const save = useMutation({
     mutationFn: () =>
       updateFn({
         data: {
           sessionId: session.id,
-          subjectId,
+          subjectName: subjectName.trim(),
           sessionDate,
           topic: topic.trim() || undefined,
         },
@@ -104,18 +104,12 @@ export function EditSessionDialog({ session }: { session: Session }) {
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="edit-subject">Subject</Label>
-              <Select value={subjectId} onValueChange={setSubjectId}>
-                <SelectTrigger id="edit-subject">
-                  <SelectValue placeholder="Pick a subject" />
-                </SelectTrigger>
-                <SelectContent>
-                  {subjects.map((subject) => (
-                    <SelectItem key={subject.id} value={subject.id}>
-                      {subject.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SubjectCombobox
+                id="edit-subject"
+                subjects={subjects}
+                value={subjectName}
+                onChange={setSubjectName}
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -140,7 +134,7 @@ export function EditSessionDialog({ session }: { session: Session }) {
 
             <Button
               className="w-full"
-              disabled={!subjectId || !sessionDate || save.isPending}
+              disabled={!subjectName.trim() || !sessionDate || save.isPending}
               onClick={() => save.mutate()}
             >
               {save.isPending ? <Loader2 className="size-4 animate-spin" /> : null}

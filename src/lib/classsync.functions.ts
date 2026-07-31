@@ -108,11 +108,42 @@ export const contributeSource = createServerFn({ method: "POST" })
     };
   });
 
+const SUBJECT_ACCENTS = ["finance", "marketing", "operations"] as const;
+
+async function resolveSubjectId(
+  supabase: ReturnType<typeof serverSupabase>,
+  name: string,
+): Promise<string> {
+  const clean = name.trim();
+  const { data: existing, error } = await supabase
+    .from("subjects")
+    .select("id, name")
+    .ilike("name", clean);
+  if (error) throw new Error(error.message);
+  const match = (existing ?? []).find(
+    (subject) => subject.name.trim().toLowerCase() === clean.toLowerCase(),
+  );
+  if (match) return match.id;
+
+  const { count, error: countError } = await supabase
+    .from("subjects")
+    .select("id", { count: "exact", head: true });
+  if (countError) throw new Error(countError.message);
+
+  const { data: created, error: createError } = await supabase
+    .from("subjects")
+    .insert({ name: clean, accent: SUBJECT_ACCENTS[(count ?? 0) % SUBJECT_ACCENTS.length] })
+    .select("id")
+    .single();
+  if (createError) throw new Error(createError.message);
+  return created.id;
+}
+
 export const createSession = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
     z
       .object({
-        subjectId: z.string().uuid(),
+        subjectName: z.string().trim().min(1).max(80),
         sessionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         topic: z.string().trim().max(160).optional(),
       })
@@ -120,11 +151,12 @@ export const createSession = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const supabase = serverSupabase();
+    const subjectId = await resolveSubjectId(supabase, data.subjectName);
 
     const { data: existing, error: findError } = await supabase
       .from("sessions")
       .select("id")
-      .eq("subject_id", data.subjectId)
+      .eq("subject_id", subjectId)
       .eq("session_date", data.sessionDate)
       .maybeSingle();
     if (findError) throw new Error(findError.message);
@@ -139,7 +171,7 @@ export const createSession = createServerFn({ method: "POST" })
     const { data: created, error: createError } = await supabase
       .from("sessions")
       .insert({
-        subject_id: data.subjectId,
+        subject_id: subjectId,
         session_date: data.sessionDate,
         topic: data.topic || null,
       })
@@ -155,7 +187,7 @@ export const updateSession = createServerFn({ method: "POST" })
     z
       .object({
         sessionId: z.string().uuid(),
-        subjectId: z.string().uuid(),
+        subjectName: z.string().trim().min(1).max(80),
         sessionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         topic: z.string().trim().max(160).optional(),
       })
@@ -163,11 +195,12 @@ export const updateSession = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const supabase = serverSupabase();
+    const subjectId = await resolveSubjectId(supabase, data.subjectName);
 
     const { data: clash, error: clashError } = await supabase
       .from("sessions")
       .select("id")
-      .eq("subject_id", data.subjectId)
+      .eq("subject_id", subjectId)
       .eq("session_date", data.sessionDate)
       .neq("id", data.sessionId)
       .maybeSingle();
@@ -177,7 +210,7 @@ export const updateSession = createServerFn({ method: "POST" })
     const { error } = await supabase
       .from("sessions")
       .update({
-        subject_id: data.subjectId,
+        subject_id: subjectId,
         session_date: data.sessionDate,
         topic: data.topic?.trim() || null,
       })

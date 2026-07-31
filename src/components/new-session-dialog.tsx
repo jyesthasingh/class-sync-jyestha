@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2, Plus } from "lucide-react";
@@ -16,19 +16,14 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SubjectCombobox } from "@/components/subject-combobox";
 import { createSession } from "@/lib/classsync.functions";
-import type { Subject } from "@/lib/classsync";
+import { subjectsQuery, type Subject } from "@/lib/classsync";
 
 export function NewSessionDialog({ subjects }: { subjects: Subject[] }) {
   const [open, setOpen] = useState(false);
-  const [subjectId, setSubjectId] = useState(subjects[0]?.id ?? "");
+  const { data: allSubjects = subjects } = useQuery(subjectsQuery);
+  const [subjectName, setSubjectName] = useState("");
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [topic, setTopic] = useState("");
   const navigate = useNavigate();
@@ -37,7 +32,13 @@ export function NewSessionDialog({ subjects }: { subjects: Subject[] }) {
 
   const mutation = useMutation({
     mutationFn: () =>
-      createFn({ data: { subjectId, sessionDate: date, topic: topic.trim() || undefined } }),
+      createFn({
+        data: {
+          subjectName: subjectName.trim(),
+          sessionDate: date,
+          topic: topic.trim() || undefined,
+        },
+      }),
     onSuccess: async (result) => {
       await queryClient.invalidateQueries();
       toast.success(
@@ -68,19 +69,16 @@ export function NewSessionDialog({ subjects }: { subjects: Subject[] }) {
 
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label>Subject</Label>
-            <Select value={subjectId} onValueChange={setSubjectId}>
-              <SelectTrigger>
-                <SelectValue placeholder="Pick a subject" />
-              </SelectTrigger>
-              <SelectContent>
-                {subjects.map((subject) => (
-                  <SelectItem key={subject.id} value={subject.id}>
-                    {subject.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="session-subject">Subject</Label>
+            <SubjectCombobox
+              id="session-subject"
+              subjects={allSubjects}
+              value={subjectName}
+              onChange={setSubjectName}
+            />
+            <p className="text-xs text-muted-foreground">
+              Start typing to pick an existing subject, or type a new one to create it.
+            </p>
           </div>
 
           <div className="space-y-1.5">
@@ -105,7 +103,7 @@ export function NewSessionDialog({ subjects }: { subjects: Subject[] }) {
 
           <Button
             className="w-full"
-            disabled={!subjectId || !date || mutation.isPending}
+            disabled={!subjectName.trim() || !date || mutation.isPending}
             onClick={() => mutation.mutate()}
           >
             {mutation.isPending ? <Loader2 className="size-4 animate-spin" /> : null}
