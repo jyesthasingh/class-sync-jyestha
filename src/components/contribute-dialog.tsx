@@ -251,6 +251,23 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
                 </p>
               </div>
 
+              {photos.length > 1 ? (
+                <p className="flex items-center gap-2 rounded-md bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
+                  {ordering ? (
+                    <>
+                      <Loader2 className="size-3.5 animate-spin" /> Working out the page order…
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="size-3.5 text-primary" />
+                      {orderReason
+                        ? `Proposed page order: ${orderReason} Reorder below if it's wrong.`
+                        : "Photos are in their proposed reading order — reorder below if it's wrong."}
+                    </>
+                  )}
+                </p>
+              ) : null}
+
               {photos.map((photo, index) => (
                 <div key={photo.id} className="space-y-2 rounded-md border border-rule p-3">
                   <div className="flex items-center justify-between gap-2">
@@ -259,20 +276,47 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
                       className="flex items-center gap-1.5"
                     >
                       <Sparkles className="size-3.5 text-primary" />
-                      Photo {index + 1} — edit anything the reader got wrong
+                      Page {index + 1} of {photos.length} — edit anything the reader got wrong
                     </Label>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() =>
-                        setPhotos((current) => current.filter((item) => item.id !== photo.id))
-                      }
-                      aria-label={`Remove photo ${index + 1}`}
-                    >
-                      <X className="size-4" />
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      {photos.length > 1 ? (
+                        <>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={index === 0}
+                            onClick={() => movePhoto(index, -1)}
+                            aria-label={`Move page ${index + 1} earlier`}
+                          >
+                            <ArrowUp className="size-4" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={index === photos.length - 1}
+                            onClick={() => movePhoto(index, 1)}
+                            aria-label={`Move page ${index + 1} later`}
+                          >
+                            <ArrowDown className="size-4" />
+                          </Button>
+                        </>
+                      ) : null}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() =>
+                          setPhotos((current) => current.filter((item) => item.id !== photo.id))
+                        }
+                        aria-label={`Remove page ${index + 1}`}
+                      >
+                        <X className="size-4" />
+                      </Button>
+                    </div>
                   </div>
+
                   <img
                     src={photo.preview}
                     alt={`Uploaded handwritten lecture notes, photo ${index + 1}`}
