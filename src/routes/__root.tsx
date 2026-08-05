@@ -116,6 +116,8 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function SiteHeader() {
+  const { name, clearName } = useIdentity();
+
   return (
     <header className="sticky top-0 z-40 border-b border-rule bg-paper/85 backdrop-blur">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3">
@@ -143,6 +145,17 @@ function SiteHeader() {
             <CalendarClock className="size-4" />
             Deadlines
           </Link>
+          {name ? (
+            <button
+              type="button"
+              onClick={clearName}
+              title="Not you? Change name"
+              className="ml-1 inline-flex items-center gap-1.5 rounded-md border border-rule px-3 py-1.5 font-medium text-muted-foreground transition-colors hover:bg-secondary"
+            >
+              <UserRound className="size-4" />
+              {name}
+            </button>
+          ) : null}
         </nav>
       </div>
     </header>
@@ -154,17 +167,20 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <div className="flex min-h-screen flex-col">
-        <SiteHeader />
-        <main className="flex-1">
-          {/* Required: nested routes render here. */}
-          <Outlet />
-        </main>
-        <footer className="border-t border-rule py-6 text-center text-xs text-muted-foreground">
-          ClassSync — every note is contributed by a classmate. Nothing is ever overwritten.
-        </footer>
-      </div>
+      <IdentityProvider>
+        <div className="flex min-h-screen flex-col">
+          <SiteHeader />
+          <main className="flex-1">
+            {/* Required: nested routes render here. */}
+            <Outlet />
+          </main>
+          <footer className="border-t border-rule py-6 text-center text-xs text-muted-foreground">
+            ClassSync — every note is contributed by a classmate. Nothing is ever overwritten.
+          </footer>
+        </div>
+      </IdentityProvider>
       <Toaster />
     </QueryClientProvider>
   );
 }
+
