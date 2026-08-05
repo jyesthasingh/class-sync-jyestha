@@ -8,8 +8,10 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
-import { BookOpenCheck, CalendarClock, Library } from "lucide-react";
+import { BookOpenCheck, CalendarClock, Library, UserRound } from "lucide-react";
 import { Toaster } from "@/components/ui/sonner";
+import { IdentityProvider, useIdentity } from "@/lib/identity";
+
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
