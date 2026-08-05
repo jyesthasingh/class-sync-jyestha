@@ -232,6 +232,10 @@ function SessionDetail() {
         </ul>
       </section>
 
+      <AdditionalContext sessionId={session.id} />
+
+
+
       <section className="paper-panel mt-6 p-8">
         <h2 className="ink-title text-2xl">Sources ({sources.length})</h2>
         <div className="mt-4 space-y-4">
