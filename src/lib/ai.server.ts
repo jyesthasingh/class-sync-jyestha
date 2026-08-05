@@ -405,5 +405,3 @@ Respond with JSON only:
     .map((item) => item.trim())
     .slice(0, 8);
 }
-
-}
