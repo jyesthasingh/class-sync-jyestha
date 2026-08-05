@@ -77,21 +77,58 @@ export function serverSupabase() {
   });
 }
 
-export async function extractHandwrittenText(imageDataUrl: string) {
+export type ExtractionResult = {
+  text: string;
+  confidence: number;
+  warning: string;
+};
+
+export async function extractHandwrittenText(imageDataUrl: string): Promise<ExtractionResult> {
   const raw = await callGateway([
+    {
+      role: "system",
+      content:
+        "You are a careful transcriber of handwritten lecture notes. You never invent content and you always report honestly how legible the page was.",
+    },
     {
       role: "user",
       content: [
         {
           type: "text",
-          text: "Transcribe these handwritten lecture notes into plain text. Preserve bullet structure, abbreviations, numbers and dates exactly as written. Do not summarise, do not add commentary. Return only the transcription.",
+          text: `Transcribe these handwritten lecture notes into plain text.
+
+Rules:
+- Preserve bullet structure, indentation, abbreviations, numbers, formulas and dates exactly as written.
+- Keep any visible page or slide number on its own first line (e.g. "p. 3").
+- Never summarise, never add commentary, never invent missing words.
+- If a word is unreadable, write it as [?] rather than guessing.
+- If the page ends mid-sentence, keep it mid-sentence.
+
+Then judge your own transcription:
+- "confidence" is 0 to 1: how confident you are that the transcription is faithful and complete (low if the handwriting is unclear, the photo is blurry/cropped, or you used many [?]).
+- "warning" is one short sentence naming the specific problem, or "" if there is none.
+
+Respond with JSON only:
+{"text":"...","confidence":0.0,"warning":""}`,
         },
         { type: "image_url", image_url: { url: imageDataUrl } },
       ],
     },
   ]);
-  return raw.trim();
+
+  const parsed = parseJsonBlock<Partial<ExtractionResult>>(raw, {});
+  const text = typeof parsed.text === "string" && parsed.text.trim() ? parsed.text : raw;
+  const confidence =
+    typeof parsed.confidence === "number" && parsed.confidence >= 0 && parsed.confidence <= 1
+      ? parsed.confidence
+      : 0.5;
+  return {
+    text: text.trim(),
+    confidence,
+    warning: typeof parsed.warning === "string" ? parsed.warning : "",
+  };
 }
+
 
 type ExistingPoint = {
   id: string;
