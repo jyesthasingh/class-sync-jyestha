@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowDown, ArrowUp, ImagePlus, Loader2, Sparkles, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ImagePlus,
+  Loader2,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -13,10 +21,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useIdentity } from "@/lib/identity";
 import {
   contributeSource,
   detectPhotoOrder,
@@ -29,18 +37,24 @@ type PhotoItem = {
   text: string;
   status: "reading" | "ready" | "error";
   error?: string;
+  /** How sure the reader was about this transcription (0-1). */
+  confidence?: number;
+  /** Short note telling the contributor what to double-check. */
+  warning?: string;
 };
 
 
 export function ContributeDialog({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"text" | "photo">("text");
-  const [contributor, setContributor] = useState("");
+  const { name: contributor } = useIdentity();
   const [text, setText] = useState("");
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const [orderReason, setOrderReason] = useState("");
+  const [orderConfident, setOrderConfident] = useState(true);
+  const [reviewFlag, setReviewFlag] = useState("");
   const orderedSignature = useRef<string>("");
   const fileRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
@@ -48,6 +62,7 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
   const extractFn = useServerFn(extractNotesFromPhoto);
   const contributeFn = useServerFn(contributeSource);
   const orderFn = useServerFn(detectPhotoOrder);
+
 
   const photoText = photos
     .map((photo) => photo.text.trim())
