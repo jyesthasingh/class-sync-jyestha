@@ -138,21 +138,36 @@ type ExistingPoint = {
   conflict_group: string | null;
 };
 
-export type SynthesisResult = {
-  points: Array<{
-    category: "concept" | "example" | "deadline" | "announcement";
-    content: string;
-    due_date: string | null;
-    conflicts_with: string | null;
-  }>;
+export type SynthesisPoint = {
+  category: "concept" | "example" | "deadline" | "announcement";
+  content: string;
+  due_date: string | null;
+  conflicts_with: string | null;
 };
+
+export type SynthesisResult = {
+  points: SynthesisPoint[];
+  confidence?: number;
+  warning?: string;
+};
+
+const CATEGORY_RULES = `- category must be one of:
+  * "concept" — an idea, definition, framework, formula, rule of thumb or model taught in the session. Split compound explanations into one point per distinct idea; never bundle two concepts into one sentence.
+  * "example" — a company, case, dataset, numeric worked example or anecdote used to illustrate something.
+  * "deadline" — anything with a submission, quiz, test, presentation or reading due at a date/time.
+  * "announcement" — logistics with no due date (guest lecture, room or schedule change, group formation, exam pattern notes).
+- Preserve specifics verbatim where they matter: numbers, percentages, formulas, currency amounts, company names, dates and named frameworks must survive into the point exactly as the source states them. Never round, rephrase or "clean up" a figure.
+- Keep a formula as a formula (e.g. "WACC = E/V·Re + D/V·Rd·(1−T)"), not as prose.
+- If a passage is garbled, half-transcribed or contains [?], still capture what is legible and keep the [?] marker rather than guessing.
+- Write each point as one clear, self-contained sentence a student who missed the class can understand without the surrounding notes.
+- Do NOT add anything that is not in the source. No background, no explanation from your own knowledge.`;
 
 export async function synthesiseSource(args: {
   topic: string;
   sessionDate: string;
   existing: ExistingPoint[];
   newText: string;
-}) {
+}): Promise<{ points: SynthesisPoint[]; confidence: number; warning: string }> {
   const existingBlock = args.existing.length
     ? args.existing
         .map(
@@ -166,7 +181,7 @@ export async function synthesiseSource(args: {
     {
       role: "system",
       content:
-        "You maintain a shared, consolidated class note built from many students' contributions. You merge a new source into an existing consolidated list of points without ever deleting or rewriting existing points.",
+        "You maintain a shared, consolidated class note built from many students' contributions. You merge a new source into an existing consolidated list of points without ever deleting or rewriting existing points. You are exhaustive: every distinct concept, example, deadline and announcement in the new source must be accounted for, either as a new point or as a genuine duplicate of an existing one.",
     },
     {
       role: "user",
@@ -180,27 +195,44 @@ NEW SOURCE TEXT:
 ${args.newText}
 """
 
-Task: return ONLY the points from the new source that add something not already covered above.
+Work in two passes:
+1. Silently list every distinct item in the new source (concepts, examples, deadlines, announcements) — read the whole text to the end, including fragments and mid-sentence continuations from a previous page.
+2. Emit only the items that add something not already covered by the existing points.
 
 Rules:
-- Deduplicate aggressively: if the new source repeats an existing point in different words, omit it.
-- category must be one of: "concept" (ideas, frameworks, formulas), "example" (cases, companies, worked examples), "deadline" (anything with a submission/test/quiz date), "announcement" (logistics, guest lectures, room or schedule changes with no due date).
-- For deadlines, set due_date to an ISO date (YYYY-MM-DD) inferred relative to the session date ${args.sessionDate}; use null if genuinely unknown.
+- Deduplicate aggressively: if the new source repeats an existing point in different words, omit it. Partial overlap that adds a new detail IS worth emitting.
+${CATEGORY_RULES}
+- For deadlines, set due_date to an ISO date (YYYY-MM-DD) inferred relative to the session date ${args.sessionDate} ("next Friday", "in two weeks", "before the mid-term" all resolve relative to that date); use null if genuinely unknown.
 - If a new point CONTRADICTS an existing point (e.g. a different date for the same deliverable, a different formula or figure), still include it and set "conflicts_with" to that existing point's id. Never resolve the contradiction yourself.
 - Otherwise set "conflicts_with" to null.
-- Write each point as one clear, self-contained sentence.
+
+Finally judge the source itself:
+- "confidence" 0 to 1: how confident you are the source was understandable and fully captured (low when the text is garbled, heavily abbreviated, full of [?], contradictory, or too fragmentary to interpret).
+- "warning": one short sentence naming what the contributor should double-check, or "" if the source was clear.
 
 Respond with JSON only:
-{"points":[{"category":"concept","content":"...","due_date":null,"conflicts_with":null}]}`,
+{"points":[{"category":"concept","content":"...","due_date":null,"conflicts_with":null}],"confidence":0.0,"warning":""}`,
     },
   ]);
 
   const parsed = parseJsonBlock<SynthesisResult>(raw, { points: [] });
   const valid = new Set(["concept", "example", "deadline", "announcement"]);
-  return (parsed.points ?? []).filter(
+  const points = (parsed.points ?? []).filter(
     (p) => p && typeof p.content === "string" && p.content.trim() && valid.has(p.category),
   );
+  const confidence =
+    typeof parsed.confidence === "number" && parsed.confidence >= 0 && parsed.confidence <= 1
+      ? parsed.confidence
+      : points.length
+        ? 0.8
+        : 0.3;
+  return {
+    points,
+    confidence,
+    warning: typeof parsed.warning === "string" ? parsed.warning : "",
+  };
 }
+
 
 type SourceForConsolidation = { id: string; contributor: string; content: string };
 
