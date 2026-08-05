@@ -219,15 +219,20 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
         </DialogHeader>
 
         <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="contributor">Your name</Label>
-            <Input
-              id="contributor"
-              placeholder="e.g. Ananya R."
-              value={contributor}
-              onChange={(event) => setContributor(event.target.value)}
-            />
-          </div>
+          <p className="rounded-md bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
+            Contributing as <span className="font-medium text-foreground">{contributor}</span>
+          </p>
+
+          {reviewFlag ? (
+            <p className="flex items-start gap-2 rounded-md border border-conflict/40 bg-conflict-surface px-3 py-2 text-xs text-foreground">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-conflict" />
+              <span>
+                <span className="font-semibold">Please double-check: </span>
+                {reviewFlag}
+              </span>
+            </p>
+          ) : null}
+
 
           <Tabs value={mode} onValueChange={(value) => setMode(value as "text" | "photo")}>
             <TabsList className="grid w-full grid-cols-2">
