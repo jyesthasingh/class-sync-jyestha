@@ -302,12 +302,14 @@ Respond with JSON only:
 
 /**
  * Given the OCR text of several photos uploaded together, propose the most
- * likely reading order (page numbers, handwritten numbering, topic continuity).
- * Best-effort only — the user can override it in the review step.
+ * likely reading order. Combines page/slide numbering, handwriting/topic
+ * continuity and topic flow, and reports how confident it is so the UI can
+ * push the user towards manual reordering when the guess is weak.
+ * Best-effort only — the user can always override it in the review step.
  */
 export async function orderPhotoPages(pages: Array<{ text: string }>) {
   const fallback = pages.map((_, index) => index);
-  if (pages.length < 2) return { order: fallback, reason: "" };
+  if (pages.length < 2) return { order: fallback, reason: "", confidence: 1 };
 
   const block = pages
     .map((page, index) => `PHOTO ${index + 1}:\n"""\n${page.text.slice(0, 4000)}\n"""`)
@@ -317,7 +319,7 @@ export async function orderPhotoPages(pages: Array<{ text: string }>) {
     {
       role: "system",
       content:
-        "You reconstruct the reading order of photographed handwritten lecture-note pages.",
+        "You reconstruct the reading order of photographed handwritten lecture-note pages. The photos arrive in arbitrary order — shuffled, reversed, or interleaved across several topics — and you must never assume the upload order is the reading order.",
     },
     {
       role: "user",
@@ -325,19 +327,83 @@ export async function orderPhotoPages(pages: Array<{ text: string }>) {
 
 Task: propose the most likely reading order of these ${pages.length} photos.
 
-Use cues such as visible page or slide numbers, handwritten numbering, and topic continuity (a page that starts mid-sentence or mid-topic follows the page it continues from).
+Weigh these signals together, strongest first:
+1. Explicit numbering — page numbers, slide numbers, "p3", circled digits, "contd.", "2/4" style markers anywhere on the page. Explicit numbering beats every other signal; if numbering covers only some photos, anchor those and slot the rest around them.
+2. Sentence and structural continuity — a page that starts mid-sentence, mid-bullet, mid-formula or with a dangling connective ("...therefore", "hence", "e.g.") continues the page whose text ends unfinished. Match the broken halves.
+3. Topic flow — the natural teaching order of the material (definition → framework → worked example → implications → deadlines/admin, which usually lands last).
+4. Date/time cues written on the page.
+
+Handle awkward cases explicitly: duplicated or overlapping photos of the same page go adjacent; a page that belongs to a different topic entirely goes after the topic it fits, not where it was uploaded; if two photos are equally plausible in a slot, keep their relative upload order.
+
+Then judge yourself:
+- "confidence" 0 to 1: how sure you are of the whole sequence (high only when numbering or clear continuity pins it down; low when pages are independent, fragmentary or interchangeable).
+- "reason": one short sentence saying which signal you used.
 
 Respond with JSON only:
-{"order":[1,2,3],"reason":"one short sentence"}
+{"order":[1,2,3],"reason":"one short sentence","confidence":0.0}
 where "order" lists every photo number exactly once, first page first.`,
     },
   ]);
 
-  const parsed = parseJsonBlock<{ order?: number[]; reason?: string }>(raw, {});
+  const parsed = parseJsonBlock<{ order?: number[]; reason?: string; confidence?: number }>(
+    raw,
+    {},
+  );
   const zeroBased = (parsed.order ?? [])
     .map((n) => Number(n) - 1)
     .filter((n) => Number.isInteger(n) && n >= 0 && n < pages.length);
   const unique = Array.from(new Set(zeroBased));
-  if (unique.length !== pages.length) return { order: fallback, reason: "" };
-  return { order: unique, reason: typeof parsed.reason === "string" ? parsed.reason : "" };
+  if (unique.length !== pages.length) return { order: fallback, reason: "", confidence: 0 };
+  const confidence =
+    typeof parsed.confidence === "number" && parsed.confidence >= 0 && parsed.confidence <= 1
+      ? parsed.confidence
+      : 0.5;
+  return {
+    order: unique,
+    reason: typeof parsed.reason === "string" ? parsed.reason : "",
+    confidence,
+  };
+}
+
+/**
+ * Supplementary background written from the model's general knowledge — never
+ * from contributed sources. Kept strictly separate from the consolidated note.
+ */
+export async function generateAdditionalContext(args: {
+  subject: string;
+  topic: string;
+  points: string[];
+}) {
+  const raw = await callGateway([
+    {
+      role: "system",
+      content:
+        "You write short supplementary background for MBA students, from your own general knowledge. You never restate the class notes and you never invent what a professor said.",
+    },
+    {
+      role: "user",
+      content: `Subject: ${args.subject || "MBA course"}. Session topic: ${args.topic || "Untitled"}.
+
+The class note already covers these points (do NOT repeat them, they are only context for you):
+${args.points.slice(0, 40).map((p) => `- ${p}`).join("\n") || "(nothing yet)"}
+
+Task: write 4-6 short supplementary background notes from standard textbook/general knowledge that help a student understand this topic — typical definitions, the wider framework the topic sits in, common exam pitfalls, or well-known real-world examples.
+
+Rules:
+- This is general knowledge, NOT class content. Never claim the professor or the class said any of it.
+- No deadlines, no logistics, no dates, no claims about this specific course.
+- Each item is one or two sentences, plain language.
+
+Respond with JSON only:
+{"items":["...","..."]}`,
+    },
+  ]);
+
+  const parsed = parseJsonBlock<{ items?: string[] }>(raw, {});
+  return (parsed.items ?? [])
+    .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    .map((item) => item.trim())
+    .slice(0, 8);
+}
+
 }
