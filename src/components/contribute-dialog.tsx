@@ -182,7 +182,13 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
         ]);
         try {
           const result = await extractFn({ data: { imageDataUrl: dataUrl } });
-          updatePhoto(id, { text: result.text, status: "ready" });
+          updatePhoto(id, {
+            text: result.text,
+            status: "ready",
+            confidence: result.confidence,
+            warning: result.confidence < 0.6 ? result.warning || "This page was hard to read." : "",
+          });
+
         } catch (error) {
           updatePhoto(id, {
             status: "error",
