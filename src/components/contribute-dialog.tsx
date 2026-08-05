@@ -90,8 +90,10 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
             order.length === current.length ? order.map((index) => current[index]) : current,
           );
           setOrderReason(result.reason ?? "");
+          setOrderConfident((result.confidence ?? 0) >= 0.6);
         }
       })
+
       .catch(() => undefined)
       .finally(() => {
         if (!cancelled) setOrdering(false);
