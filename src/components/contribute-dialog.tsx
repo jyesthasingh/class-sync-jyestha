@@ -297,10 +297,23 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
               </div>
 
               {photos.length > 1 ? (
-                <p className="flex items-center gap-2 rounded-md bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
+                <p
+                  className={`flex items-center gap-2 rounded-md px-3 py-2 text-xs ${
+                    !ordering && !orderConfident
+                      ? "border border-deadline/40 bg-deadline-surface text-foreground"
+                      : "bg-secondary/60 text-muted-foreground"
+                  }`}
+                >
                   {ordering ? (
                     <>
                       <Loader2 className="size-3.5 animate-spin" /> Working out the page order…
+                    </>
+                  ) : !orderConfident ? (
+                    <>
+                      <AlertTriangle className="size-3.5 shrink-0 text-deadline" />
+                      {`Low confidence in this page order${
+                        orderReason ? ` (${orderReason})` : ""
+                      } — please check it and reorder below before submitting.`}
                     </>
                   ) : (
                     <>
@@ -308,6 +321,7 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
                       {orderReason
                         ? `Proposed page order: ${orderReason} Reorder below if it's wrong.`
                         : "Photos are in their proposed reading order — reorder below if it's wrong."}
+
                     </>
                   )}
                 </p>
