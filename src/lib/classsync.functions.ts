@@ -114,7 +114,7 @@ export const contributeSource = createServerFn({ method: "POST" })
     }> = [];
     const groupUpdates: Array<{ id: string; group: string }> = [];
 
-    for (const point of synthesised) {
+    for (const point of synthesised.points) {
       let group: string | null = null;
       const target = point.conflicts_with ? existingById.get(point.conflicts_with) : undefined;
       if (target) {
