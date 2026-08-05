@@ -140,10 +140,16 @@ export const contributeSource = createServerFn({ method: "POST" })
       if (insertError) throw new Error(insertError.message);
     }
 
+    const lowConfidence = synthesised.confidence < 0.6 || rows.length === 0;
+
     return {
       added: rows.length,
       conflicts: rows.filter((r) => r.conflict_group).length,
+      confidence: synthesised.confidence,
+      lowConfidence,
+      warning: synthesised.warning,
     };
+
   });
 
 const SUBJECT_ACCENTS = ["finance", "marketing", "operations"] as const;
