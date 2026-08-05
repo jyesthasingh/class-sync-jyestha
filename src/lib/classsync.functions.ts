@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import {
   extractHandwrittenText,
+  generateAdditionalContext,
   orderPhotoPages,
   serverSupabase,
   synthesiseSource,
@@ -13,10 +14,7 @@ export const extractNotesFromPhoto = createServerFn({ method: "POST" })
       .object({ imageDataUrl: z.string().min(32).max(9_000_000) })
       .parse(input),
   )
-  .handler(async ({ data }) => {
-    const text = await extractHandwrittenText(data.imageDataUrl);
-    return { text };
-  });
+  .handler(async ({ data }) => extractHandwrittenText(data.imageDataUrl));
 
 export const detectPhotoOrder = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
@@ -27,6 +25,34 @@ export const detectPhotoOrder = createServerFn({ method: "POST" })
       .parse(input),
   )
   .handler(async ({ data }) => orderPhotoPages(data.pages));
+
+export const sessionAdditionalContext = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => z.object({ sessionId: z.string().uuid() }).parse(input))
+  .handler(async ({ data }) => {
+    const supabase = serverSupabase();
+
+    const { data: session, error } = await supabase
+      .from("sessions")
+      .select("id, topic, subjects(name)")
+      .eq("id", data.sessionId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!session) throw new Error("That session no longer exists.");
+
+    const { data: points } = await supabase
+      .from("points")
+      .select("content")
+      .eq("session_id", data.sessionId);
+
+    const items = await generateAdditionalContext({
+      subject: session.subjects?.name ?? "",
+      topic: session.topic ?? "",
+      points: (points ?? []).map((p) => p.content),
+    });
+
+    return { items };
+  });
+
 
 
 export const contributeSource = createServerFn({ method: "POST" })
@@ -88,7 +114,7 @@ export const contributeSource = createServerFn({ method: "POST" })
     }> = [];
     const groupUpdates: Array<{ id: string; group: string }> = [];
 
-    for (const point of synthesised) {
+    for (const point of synthesised.points) {
       let group: string | null = null;
       const target = point.conflicts_with ? existingById.get(point.conflicts_with) : undefined;
       if (target) {
@@ -114,10 +140,16 @@ export const contributeSource = createServerFn({ method: "POST" })
       if (insertError) throw new Error(insertError.message);
     }
 
+    const lowConfidence = synthesised.confidence < 0.6 || rows.length === 0;
+
     return {
       added: rows.length,
       conflicts: rows.filter((r) => r.conflict_group).length,
+      confidence: synthesised.confidence,
+      lowConfidence,
+      warning: synthesised.warning,
     };
+
   });
 
 const SUBJECT_ACCENTS = ["finance", "marketing", "operations"] as const;

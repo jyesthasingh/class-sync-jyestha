@@ -7,8 +7,10 @@ import {
   Megaphone,
 } from "lucide-react";
 
+import { AdditionalContext } from "@/components/additional-context";
 import { Badge } from "@/components/ui/badge";
 import { ContributeDialog } from "@/components/contribute-dialog";
+
 import { EditSessionDialog } from "@/components/edit-session-dialog";
 import { SourceCard } from "@/components/source-card";
 import {
@@ -229,6 +231,10 @@ function SessionDetail() {
           )}
         </ul>
       </section>
+
+      <AdditionalContext sessionId={session.id} />
+
+
 
       <section className="paper-panel mt-6 p-8">
         <h2 className="ink-title text-2xl">Sources ({sources.length})</h2>

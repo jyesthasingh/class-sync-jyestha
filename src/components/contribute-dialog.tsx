@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowDown, ArrowUp, ImagePlus, Loader2, Sparkles, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ImagePlus,
+  Loader2,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -13,10 +21,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useIdentity } from "@/lib/identity";
 import {
   contributeSource,
   detectPhotoOrder,
@@ -29,18 +37,24 @@ type PhotoItem = {
   text: string;
   status: "reading" | "ready" | "error";
   error?: string;
+  /** How sure the reader was about this transcription (0-1). */
+  confidence?: number;
+  /** Short note telling the contributor what to double-check. */
+  warning?: string;
 };
 
 
 export function ContributeDialog({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"text" | "photo">("text");
-  const [contributor, setContributor] = useState("");
+  const { name: contributor } = useIdentity();
   const [text, setText] = useState("");
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const [orderReason, setOrderReason] = useState("");
+  const [orderConfident, setOrderConfident] = useState(true);
+  const [reviewFlag, setReviewFlag] = useState("");
   const orderedSignature = useRef<string>("");
   const fileRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
@@ -48,6 +62,7 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
   const extractFn = useServerFn(extractNotesFromPhoto);
   const contributeFn = useServerFn(contributeSource);
   const orderFn = useServerFn(detectPhotoOrder);
+
 
   const photoText = photos
     .map((photo) => photo.text.trim())
@@ -75,8 +90,10 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
             order.length === current.length ? order.map((index) => current[index]) : current,
           );
           setOrderReason(result.reason ?? "");
+          setOrderConfident((result.confidence ?? 0) >= 0.6);
         }
       })
+
       .catch(() => undefined)
       .finally(() => {
         if (!cancelled) setOrdering(false);
@@ -110,6 +127,19 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
       }),
     onSuccess: async (result) => {
       await queryClient.invalidateQueries();
+      if (result.lowConfidence) {
+        // Don't silently accept a weak extraction — send the contributor back in.
+        setReviewFlag(
+          result.warning ||
+            (result.added === 0
+              ? "Nothing could be extracted confidently from this source. Check the text and try again."
+              : "Some of this source was hard to interpret — please double-check the merged points."),
+        );
+        toast.warning("Low extraction confidence — please double-check this contribution.");
+      } else {
+        setReviewFlag("");
+        setOpen(false);
+      }
       toast.success(
         result.added === 0
           ? "Thanks — everything in your notes was already covered."
@@ -117,12 +147,14 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
               result.conflicts ? ` · ${result.conflicts} flagged as a conflict` : ""
             }.`,
       );
-      setOpen(false);
-      setText("");
-      setPhotos([]);
-      setOrderReason("");
-      orderedSignature.current = "";
+      if (!result.lowConfidence) {
+        setText("");
+        setPhotos([]);
+        setOrderReason("");
+        orderedSignature.current = "";
+      }
     },
+
     onError: (error: Error) => toast.error(error.message),
   });
 
@@ -150,7 +182,13 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
         ]);
         try {
           const result = await extractFn({ data: { imageDataUrl: dataUrl } });
-          updatePhoto(id, { text: result.text, status: "ready" });
+          updatePhoto(id, {
+            text: result.text,
+            status: "ready",
+            confidence: result.confidence,
+            warning: result.confidence < 0.6 ? result.warning || "This page was hard to read." : "",
+          });
+
         } catch (error) {
           updatePhoto(id, {
             status: "error",
@@ -181,15 +219,20 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
         </DialogHeader>
 
         <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="contributor">Your name</Label>
-            <Input
-              id="contributor"
-              placeholder="e.g. Ananya R."
-              value={contributor}
-              onChange={(event) => setContributor(event.target.value)}
-            />
-          </div>
+          <p className="rounded-md bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
+            Contributing as <span className="font-medium text-foreground">{contributor}</span>
+          </p>
+
+          {reviewFlag ? (
+            <p className="flex items-start gap-2 rounded-md border border-conflict/40 bg-conflict-surface px-3 py-2 text-xs text-foreground">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-conflict" />
+              <span>
+                <span className="font-semibold">Please double-check: </span>
+                {reviewFlag}
+              </span>
+            </p>
+          ) : null}
+
 
           <Tabs value={mode} onValueChange={(value) => setMode(value as "text" | "photo")}>
             <TabsList className="grid w-full grid-cols-2">
@@ -254,10 +297,23 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
               </div>
 
               {photos.length > 1 ? (
-                <p className="flex items-center gap-2 rounded-md bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
+                <p
+                  className={`flex items-center gap-2 rounded-md px-3 py-2 text-xs ${
+                    !ordering && !orderConfident
+                      ? "border border-deadline/40 bg-deadline-surface text-foreground"
+                      : "bg-secondary/60 text-muted-foreground"
+                  }`}
+                >
                   {ordering ? (
                     <>
                       <Loader2 className="size-3.5 animate-spin" /> Working out the page order…
+                    </>
+                  ) : !orderConfident ? (
+                    <>
+                      <AlertTriangle className="size-3.5 shrink-0 text-deadline" />
+                      {`Low confidence in this page order${
+                        orderReason ? ` (${orderReason})` : ""
+                      } — please check it and reorder below before submitting.`}
                     </>
                   ) : (
                     <>
@@ -265,6 +321,7 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
                       {orderReason
                         ? `Proposed page order: ${orderReason} Reorder below if it's wrong.`
                         : "Photos are in their proposed reading order — reorder below if it's wrong."}
+
                     </>
                   )}
                 </p>
@@ -333,6 +390,16 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
                       {photo.status === "error" ? (
                         <p className="text-sm text-destructive">{photo.error}</p>
                       ) : null}
+                      {photo.warning ? (
+                        <p className="flex items-start gap-2 rounded-md border border-deadline/40 bg-deadline-surface px-3 py-2 text-xs text-foreground">
+                          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-deadline" />
+                          <span>
+                            <span className="font-semibold">Low confidence: </span>
+                            {photo.warning} Please read this transcription carefully.
+                          </span>
+                        </p>
+                      ) : null}
+
                       <Textarea
                         id={`extracted-${photo.id}`}
                         rows={8}
