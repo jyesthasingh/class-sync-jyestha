@@ -390,6 +390,16 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
                       {photo.status === "error" ? (
                         <p className="text-sm text-destructive">{photo.error}</p>
                       ) : null}
+                      {photo.warning ? (
+                        <p className="flex items-start gap-2 rounded-md border border-deadline/40 bg-deadline-surface px-3 py-2 text-xs text-foreground">
+                          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-deadline" />
+                          <span>
+                            <span className="font-semibold">Low confidence: </span>
+                            {photo.warning} Please read this transcription carefully.
+                          </span>
+                        </p>
+                      ) : null}
+
                       <Textarea
                         id={`extracted-${photo.id}`}
                         rows={8}
