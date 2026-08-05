@@ -127,6 +127,19 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
       }),
     onSuccess: async (result) => {
       await queryClient.invalidateQueries();
+      if (result.lowConfidence) {
+        // Don't silently accept a weak extraction — send the contributor back in.
+        setReviewFlag(
+          result.warning ||
+            (result.added === 0
+              ? "Nothing could be extracted confidently from this source. Check the text and try again."
+              : "Some of this source was hard to interpret — please double-check the merged points."),
+        );
+        toast.warning("Low extraction confidence — please double-check this contribution.");
+      } else {
+        setReviewFlag("");
+        setOpen(false);
+      }
       toast.success(
         result.added === 0
           ? "Thanks — everything in your notes was already covered."
@@ -134,12 +147,14 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
               result.conflicts ? ` · ${result.conflicts} flagged as a conflict` : ""
             }.`,
       );
-      setOpen(false);
-      setText("");
-      setPhotos([]);
-      setOrderReason("");
-      orderedSignature.current = "";
+      if (!result.lowConfidence) {
+        setText("");
+        setPhotos([]);
+        setOrderReason("");
+        orderedSignature.current = "";
+      }
     },
+
     onError: (error: Error) => toast.error(error.message),
   });
 
