@@ -1,9 +1,10 @@
-import { describe, expect, it } from "bun:test";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
 import { getRecentWeekStarts } from "./insights-aggregation";
 
 describe("getRecentWeekStarts", () => {
   it("returns exactly eight Monday-starting weeks, including the current week", () => {
-    expect(getRecentWeekStarts(new Date("2026-11-17T12:00:00.000Z"))).toEqual([
+    assert.deepEqual(getRecentWeekStarts(new Date("2026-11-17T12:00:00.000Z")), [
       "2026-09-28",
       "2026-10-05",
       "2026-10-12",
