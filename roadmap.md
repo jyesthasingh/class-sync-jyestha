@@ -1,0 +1,7 @@
+# ClassSync improvements
+
+- [ ] Add anonymous usage insights and note usefulness feedback.
+- [ ] Add course filtering/search and empty-course calls to action.
+- [ ] Add plain-text and PDF note exports with distinct AI-context labeling.
+- [ ] Add the one-time guidance tour, footer guide, and recent updates panel.
+- [ ] Verify all requested flows in the browser and validate event schemas.

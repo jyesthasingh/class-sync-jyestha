@@ -14,6 +14,67 @@ export type Database = {
   }
   public: {
     Tables: {
+      note_feedback: {
+        Row: {
+          created_at: string
+          id: string
+          is_useful: boolean
+          missing: string | null
+          session_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_useful: boolean
+          missing?: string | null
+          session_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_useful?: boolean
+          missing?: string | null
+          session_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "note_feedback_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      note_interactions: {
+        Row: {
+          created_at: string
+          event_type: string
+          id: string
+          session_id: string
+        }
+        Insert: {
+          created_at?: string
+          event_type: string
+          id?: string
+          session_id: string
+        }
+        Update: {
+          created_at?: string
+          event_type?: string
+          id?: string
+          session_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "note_interactions_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       points: {
         Row: {
           category: string
