@@ -22,6 +22,7 @@ export type Database = {
           missing: string | null
           session_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -53,6 +54,7 @@ export type Database = {
           id: string
           session_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           event_type: string
@@ -86,6 +88,7 @@ export type Database = {
           session_id: string
           source_id: string | null
         }
+        ComputedFields: never
         Insert: {
           category: string
           conflict_group?: string | null
@@ -131,6 +134,7 @@ export type Database = {
           subject_id: string
           topic: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -165,6 +169,7 @@ export type Database = {
           kind: string
           session_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           contributor?: string
@@ -200,6 +205,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           accent?: string
           created_at?: string
