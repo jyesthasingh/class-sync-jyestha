@@ -20,7 +20,7 @@ export type Source = {
   id: string;
   session_id: string;
   contributor: string;
-  kind: "text" | "photo";
+  kind: "text" | "photo" | "pdf";
   content: string;
   image_url: string | null;
   created_at: string;

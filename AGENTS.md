@@ -10,3 +10,4 @@
 <!-- LOVABLE:END -->
 
 - Keep usage activity and feedback name-free; expose only aggregated insights and write/read records through server functions, because ClassSync is open and login-free.
+- Read uploaded PDFs in the browser with PDF.js, extract each page locally, and reuse the existing OCR server function only for scanned pages so contributors can review text before it is saved.

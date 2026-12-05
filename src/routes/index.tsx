@@ -55,6 +55,7 @@ function RepositoryHome() {
             sourceCount: sources.length,
             pointCount: data.points.filter((point) => point.session_id === session.id).length,
             hasPhoto: sources.some((source) => source.kind === "photo"),
+            hasPdf: sources.some((source) => source.kind === "pdf"),
           };
         });
       return { subject, sessions };
@@ -75,7 +76,7 @@ function RepositoryHome() {
           to placement week.
         </h1>
         <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted-foreground">
-          Each session pools every note anyone has ever contributed — typed or photographed —
+          Each session pools every note anyone has ever contributed — typed, photographed, or imported from PDFs —
           into one deduplicated list, with deadlines pulled out separately and disagreements
           flagged side by side.
         </p>
@@ -142,6 +143,11 @@ function RepositoryHome() {
                       {session.hasPhoto ? (
                         <Badge variant="secondary" className="text-[10px]">
                           photo source
+                        </Badge>
+                      ) : null}
+                      {session.hasPdf ? (
+                        <Badge variant="secondary" className="text-[10px]">
+                          PDF source
                         </Badge>
                       ) : null}
                     </div>

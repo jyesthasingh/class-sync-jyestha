@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Camera, Keyboard, Loader2, Pencil, Trash2, X } from "lucide-react";
+import { Camera, FileText, Keyboard, Loader2, Pencil, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -56,8 +56,18 @@ export function SourceCard({ source }: { source: Source }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold">{source.contributor}</span>
         <Badge variant="secondary" className="gap-1 text-[10px]">
-          {source.kind === "photo" ? <Camera className="size-3" /> : <Keyboard className="size-3" />}
-          {source.kind === "photo" ? "photo · text extracted" : "typed"}
+          {source.kind === "photo" ? (
+            <Camera className="size-3" />
+          ) : source.kind === "pdf" ? (
+            <FileText className="size-3" />
+          ) : (
+            <Keyboard className="size-3" />
+          )}
+          {source.kind === "photo"
+            ? "photo · text extracted"
+            : source.kind === "pdf"
+              ? "PDF · text extracted"
+              : "typed"}
         </Badge>
 
         <div className="ml-auto flex items-center gap-1">
@@ -121,10 +131,11 @@ export function SourceCard({ source }: { source: Source }) {
         </div>
       </div>
 
-      {source.kind === "photo" ? (
+      {source.kind === "photo" || source.kind === "pdf" ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          Transcribed from a photo of handwritten notes and reviewed by the contributor before
-          submitting.
+          {source.kind === "photo"
+            ? "Transcribed from a photo of handwritten notes and reviewed by the contributor before submitting."
+            : "Extracted from a PDF and reviewed by the contributor before submitting."}
         </p>
       ) : null}
 

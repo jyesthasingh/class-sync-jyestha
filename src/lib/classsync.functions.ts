@@ -62,7 +62,7 @@ export const contributeSource = createServerFn({ method: "POST" })
       .object({
         sessionId: z.string().uuid(),
         contributor: z.string().trim().min(1).max(60),
-        kind: z.enum(["text", "photo"]),
+        kind: z.enum(["text", "photo", "pdf"]),
         content: z.string().trim().min(10).max(20000),
       })
       .parse(input),

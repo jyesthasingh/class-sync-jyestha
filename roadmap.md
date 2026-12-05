@@ -5,3 +5,4 @@
 - [ ] Add plain-text and PDF note exports with distinct AI-context labeling.
 - [ ] Add the one-time guidance tour, footer guide, and recent updates panel.
 - [ ] Verify all requested flows in the browser and validate event schemas.
+- [ ] Add direct PDF upload with editable extracted text before submission.

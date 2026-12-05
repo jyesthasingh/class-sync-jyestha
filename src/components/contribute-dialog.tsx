@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  FileText,
   ImagePlus,
   Loader2,
   Sparkles,
@@ -43,13 +44,28 @@ type PhotoItem = {
   warning?: string;
 };
 
+type PdfPageItem = {
+  id: string;
+  pageNumber: number;
+  text: string;
+  status: "reading" | "ready" | "error";
+  error?: string;
+  confidence?: number;
+  warning?: string;
+};
+
 
 export function ContributeDialog({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<"text" | "photo">("text");
+  const [mode, setMode] = useState<"text" | "photo" | "pdf">("text");
   const { name: contributor } = useIdentity();
   const [text, setText] = useState("");
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
+  const [pdfPages, setPdfPages] = useState<PdfPageItem[]>([]);
+  const [pdfName, setPdfName] = useState("");
+  const [pdfReading, setPdfReading] = useState(false);
+  const [pdfProgress, setPdfProgress] = useState("");
+  const [pdfError, setPdfError] = useState("");
   const [dragging, setDragging] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const [orderReason, setOrderReason] = useState("");
@@ -57,6 +73,7 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
   const [reviewFlag, setReviewFlag] = useState("");
   const orderedSignature = useRef<string>("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const pdfRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
 
   const extractFn = useServerFn(extractNotesFromPhoto);
@@ -68,7 +85,12 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
     .map((photo) => photo.text.trim())
     .filter(Boolean)
     .join("\n\n");
+  const pdfText = pdfPages
+    .map((page) => page.text.trim() && `PDF page ${page.pageNumber}\n${page.text.trim()}`)
+    .filter(Boolean)
+    .join("\n\n");
   const extracting = photos.some((photo) => photo.status === "reading");
+  const processing = extracting || pdfReading;
 
   // Once every photo in the batch has been transcribed, ask the AI for a likely
   // reading order. The user can still reorder manually before submitting.
@@ -122,7 +144,7 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
           sessionId,
           contributor: contributor.trim() || "Anonymous",
           kind: mode,
-          content: (mode === "photo" ? photoText : text).trim(),
+          content: (mode === "photo" ? photoText : mode === "pdf" ? pdfText : text).trim(),
         },
       }),
     onSuccess: async (result) => {
@@ -150,6 +172,10 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
       if (!result.lowConfidence) {
         setText("");
         setPhotos([]);
+        setPdfPages([]);
+        setPdfName("");
+        setPdfError("");
+        setPdfProgress("");
         setOrderReason("");
         orderedSignature.current = "";
       }
@@ -162,6 +188,110 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
     setPhotos((current) =>
       current.map((photo) => (photo.id === id ? { ...photo, ...patch } : photo)),
     );
+
+  const updatePdfPage = (pageNumber: number, patch: Partial<PdfPageItem>) =>
+    setPdfPages((current) =>
+      current.map((page) => (page.pageNumber === pageNumber ? { ...page, ...patch } : page)),
+    );
+
+  const addPdf = async (file: File) => {
+    if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") {
+      toast.error("Please choose a PDF file.");
+      return;
+    }
+    if (file.size > 20_000_000) {
+      toast.error("This PDF is over 20 MB. Please choose a smaller file.");
+      return;
+    }
+
+    setPdfPages([]);
+    setPdfName(file.name);
+    setPdfError("");
+    setPdfReading(true);
+    setPdfProgress("Opening the PDF…");
+
+    try {
+      const [pdfjs, worker] = await Promise.all([
+        import("pdfjs-dist"),
+        import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
+      ]);
+      pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+      const document = await pdfjs.getDocument({
+        data: new Uint8Array(await file.arrayBuffer()),
+      }).promise;
+      if (document.numPages === 0) throw new Error("This PDF does not contain any pages.");
+
+      setPdfPages(
+        Array.from({ length: document.numPages }, (_, index) => ({
+          id: `${Date.now()}-${index}`,
+          pageNumber: index + 1,
+          text: "",
+          status: "reading" as const,
+        })),
+      );
+
+      for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
+        setPdfProgress(`Reading page ${pageNumber} of ${document.numPages}…`);
+        try {
+          const page = await document.getPage(pageNumber);
+          const textContent = await page.getTextContent();
+          const embeddedText = textContent.items
+            .map((item) =>
+              "str" in item ? `${item.str}${item.hasEOL ? "\n" : " "}` : "",
+            )
+            .join("")
+            .replace(/[ \t]+\n/g, "\n")
+            .replace(/\n{3,}/g, "\n\n")
+            .trim();
+
+          if (embeddedText.replace(/\s/g, "").length >= 12) {
+            updatePdfPage(pageNumber, { text: embeddedText, status: "ready", confidence: 1 });
+            continue;
+          }
+
+          const baseViewport = page.getViewport({ scale: 1 });
+          const scale = Math.min(1.5, 1800 / Math.max(baseViewport.width, baseViewport.height));
+          const viewport = page.getViewport({ scale });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("This page could not be opened for text reading.");
+          await page.render({ canvas, canvasContext: context, viewport }).promise;
+          const imageDataUrl = canvas.toDataURL("image/jpeg", 0.84);
+          if (imageDataUrl.length > 9_000_000) {
+            throw new Error("This page image is too large to read automatically.");
+          }
+
+          const result = await extractFn({ data: { imageDataUrl } });
+          updatePdfPage(pageNumber, {
+            text: result.text,
+            status: result.text.trim() ? "ready" : "error",
+            error: result.text.trim() ? undefined : "No readable text was found on this page.",
+            confidence: result.confidence,
+            warning:
+              result.confidence < 0.6
+                ? result.warning || "This page was difficult to read."
+                : "",
+          });
+        } catch (error) {
+          updatePdfPage(pageNumber, {
+            status: "error",
+            error: error instanceof Error ? error.message : "Could not read this PDF page.",
+          });
+        }
+      }
+      toast.success(`PDF ready — ${document.numPages} page${document.numPages === 1 ? "" : "s"} to review.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "This PDF could not be opened.";
+      setPdfError(message);
+      setPdfPages([]);
+      toast.error(message);
+    } finally {
+      setPdfReading(false);
+      setPdfProgress("");
+    }
+  };
 
   const addFiles = (files: File[]) => {
     const images = files.filter((file) => file.type.startsWith("image/"));
@@ -200,8 +330,15 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
     }
   };
 
-  const body = mode === "photo" ? photoText : text;
-  const canSubmit = body.trim().length >= 10 && !submission.isPending && !extracting && !ordering;
+  const body = mode === "photo" ? photoText : mode === "pdf" ? pdfText : text;
+  const tooLong = body.length > 20_000;
+  const canSubmit =
+    body.trim().length >= 10 &&
+    !submission.isPending &&
+    !processing &&
+    !ordering &&
+    !(mode === "pdf" && pdfError) &&
+    !tooLong;
 
 
   return (
@@ -234,10 +371,13 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
           ) : null}
 
 
-          <Tabs value={mode} onValueChange={(value) => setMode(value as "text" | "photo")}>
-            <TabsList className="grid w-full grid-cols-2">
+          <Tabs value={mode} onValueChange={(value) => setMode(value as "text" | "photo" | "pdf")}>
+            <TabsList className="grid w-full grid-cols-3">
               <TabsTrigger value="text">Paste text</TabsTrigger>
               <TabsTrigger value="photo">Photo of handwriting</TabsTrigger>
+              <TabsTrigger value="pdf">
+                <FileText className="size-3.5" /> PDF upload
+              </TabsTrigger>
             </TabsList>
 
             <TabsContent value="text" className="mt-4 space-y-1.5">
@@ -415,7 +555,87 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
               ))}
             </TabsContent>
 
+            <TabsContent value="pdf" className="mt-4 space-y-3">
+              <input
+                ref={pdfRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void addPdf(file);
+                  event.target.value = "";
+                }}
+              />
+              <div className="rounded-md border border-dashed border-rule p-4 text-center">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={pdfReading}
+                  onClick={() => pdfRef.current?.click()}
+                >
+                  {pdfReading ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <FileText className="size-4" />
+                  )}
+                  {pdfReading ? "Reading PDF…" : pdfName ? "Choose a different PDF" : "Choose PDF"}
+                </Button>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {pdfName
+                    ? `${pdfName} · ${pdfPages.length} page${pdfPages.length === 1 ? "" : "s"}`
+                    : "Selectable text is extracted directly; scanned pages are read individually."}
+                </p>
+              </div>
+
+              {pdfError ? <p className="text-sm text-destructive">{pdfError}</p> : null}
+              {pdfProgress ? (
+                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin" /> {pdfProgress}
+                </p>
+              ) : null}
+
+              {pdfPages.map((page) => (
+                <div key={page.id} className="space-y-2 rounded-md border border-rule p-3">
+                  <Label htmlFor={`pdf-page-${page.id}`} className="flex items-center gap-1.5">
+                    <FileText className="size-3.5 text-primary" />
+                    Page {page.pageNumber} of {pdfPages.length} — review extracted text
+                  </Label>
+                  {page.status === "reading" ? (
+                    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Loader2 className="size-4 animate-spin" /> Reading this page…
+                    </p>
+                  ) : null}
+                  {page.error ? <p className="text-sm text-destructive">{page.error}</p> : null}
+                  {page.warning ? (
+                    <p className="flex items-start gap-2 rounded-md border border-deadline/40 bg-deadline-surface px-3 py-2 text-xs text-foreground">
+                      <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-deadline" />
+                      <span>
+                        <span className="font-semibold">Low confidence: </span>
+                        {page.warning} Please read this transcription carefully.
+                      </span>
+                    </p>
+                  ) : null}
+                  <Textarea
+                    id={`pdf-page-${page.id}`}
+                    rows={8}
+                    placeholder="Text from this PDF page will appear here."
+                    value={page.text}
+                    disabled={page.status === "reading"}
+                    onChange={(event) => updatePdfPage(page.pageNumber, { text: event.target.value })}
+                  />
+                </div>
+              ))}
+            </TabsContent>
+
           </Tabs>
+
+          {mode === "pdf" && tooLong ? (
+            <p className="text-sm text-destructive">
+              This PDF has more than 20,000 characters of extracted text. Shorten the page text before submitting.
+            </p>
+          ) : null}
 
           <Button
             className="w-full"
