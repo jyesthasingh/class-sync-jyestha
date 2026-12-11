@@ -216,13 +216,13 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
         import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
       ]);
       pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
-      const document = await pdfjs.getDocument({
+      const pdfDocument = await pdfjs.getDocument({
         data: new Uint8Array(await file.arrayBuffer()),
       }).promise;
-      if (document.numPages === 0) throw new Error("This PDF does not contain any pages.");
+      if (pdfDocument.numPages === 0) throw new Error("This PDF does not contain any pages.");
 
       setPdfPages(
-        Array.from({ length: document.numPages }, (_, index) => ({
+        Array.from({ length: pdfDocument.numPages }, (_, index) => ({
           id: `${Date.now()}-${index}`,
           pageNumber: index + 1,
           text: "",
@@ -230,10 +230,10 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
         })),
       );
 
-      for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
-        setPdfProgress(`Reading page ${pageNumber} of ${document.numPages}…`);
+      for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber += 1) {
+        setPdfProgress(`Reading page ${pageNumber} of ${pdfDocument.numPages}…`);
         try {
-          const page = await document.getPage(pageNumber);
+          const page = await pdfDocument.getPage(pageNumber);
           const textContent = await page.getTextContent();
           const embeddedText = textContent.items
             .map((item) =>
@@ -281,7 +281,7 @@ export function ContributeDialog({ sessionId }: { sessionId: string }) {
           });
         }
       }
-      toast.success(`PDF ready — ${document.numPages} page${document.numPages === 1 ? "" : "s"} to review.`);
+      toast.success(`PDF ready — ${pdfDocument.numPages} page${pdfDocument.numPages === 1 ? "" : "s"} to review.`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "This PDF could not be opened.";
       setPdfError(message);
