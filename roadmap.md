@@ -1,5 +1,7 @@
 # ClassSync improvements
 
+- [ ] Add a signed-in Suggestions page with per-user votes, owner-managed status, similarity prompts, and an owner Top 5 requests card.
+
 - [ ] Add anonymous usage insights and note usefulness feedback.
 - [ ] Add course filtering/search and empty-course calls to action.
 - [ ] Add plain-text and PDF note exports with distinct AI-context labeling.
