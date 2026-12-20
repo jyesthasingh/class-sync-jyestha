@@ -1,36 +1,51 @@
 # ClassSync Notes
 
-"Build an app called ClassSync — a shared, open class repository for MBA students who miss lectures during placement season.
+A shared, open class-notes repository for MBA students. One place where everyone's notes for a lecture are combined, so a student who missed a class (for example during placement season) can catch up without chasing five different people.
 
-Core flow: any user can create or open a 'session' (subject + date as the unique identifier, plus an optional topic/heading) and contribute a source of notes for it — either pasted text or an uploaded photo of handwritten notes. For photo uploads, extract the text using AI vision and display it in an editable text box so the user can review and correct it before submitting, since handwriting recognition isn't perfect.
+I built ClassSync as a solo product: I interviewed classmates, defined the problem, wrote the requirements, shipped v1 and kept improving it from their feedback. This repository is the code behind it.
 
-Synthesis logic: for each session, combine every source ever contributed by any user — not just the latest one — into a single consolidated, deduplicated list of points (concepts, examples/case references). Pull deadlines and announcements into their own separate section within the note, since they're easy to miss buried in prose. If a newly added source conflicts with something already in the consolidated note (e.g., two different deadline dates for the same thing), show both versions side by side with a visible 'conflict' flag — never silently overwrite or pick one.
+## The problem
 
-Repository home page: group sessions by subject (collapsible sections or tabs, one per subject) rather than one flat list, and include a search bar that filters sessions by their heading/topic as the user types.
+I missed classes and could not consolidate everyone's notes. Classmates were keeping notes in different formats and apps, nothing was in one place, and deadlines announced in class were easy to miss.
 
-Add a separate 'Upcoming Deadlines' page that aggregates every deadline extracted across all sessions in the repository into one list — this is a page the user checks manually, not a push notification.
+## What it does
 
-Use realistic sample data: 2-3 MBA subjects (e.g., Finance, Marketing, Operations), with 2-3 sample sessions per subject, at least one session showing multiple contributors including one photo-sourced note with its OCR-extracted text visible, and at least one session showing a flagged conflict between two sources."
+- **Sessions:** a session is a subject plus a date. Anyone can open or create one and contribute notes as pasted text or a photo of handwritten notes.
+- **Review before saving:** for photos, AI extracts the text and shows it in an editable box, so the contributor can fix mistakes before it is saved.
+- **Consolidated notes:** every source for a session is combined into one deduplicated list of points, with deadlines and announcements pulled into their own section.
+- **Conflict flags:** if two sources disagree (for example two different deadline dates), both versions are shown side by side with a visible flag. Nothing is silently overwritten.
+- **Home and search:** sessions are grouped by subject, with search by topic.
+- **Upcoming deadlines:** one page that gathers every deadline across all sessions.
 
-This project was built with [Lovable](https://lovable.dev).
+## Product decisions
 
-**Live app**: https://class-sync-jyestha.lovable.app
+- **Trust in AI output:** AI-generated content is labelled so students can tell what came from class and what came from the model, and uncertain extractions are flagged for review.
+- **Open and login-free:** the app is deliberately easy to join, so a classmate can contribute in seconds. Usage activity and feedback are kept name-free, and only aggregated insights are shown.
+- **Feedback loop:** the app includes an in-app way to send suggestions, and the roadmap comes from what classmates asked for.
 
-## Build with Lovable
+## Outcome so far
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/48a9c02f-9fd3-4db9-98d8-48b136abb05e).
+A solo v1 with 5 features, used by 30 MBA classmates across 10 courses. I do not have retention data yet; the next step is to measure it.
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+## Tech
 
-## Development
+React, TanStack Start (Router and Query), TypeScript, Tailwind CSS, Radix UI components, Supabase (database and server functions), and PDF.js for in-browser PDF reading. Built with [Lovable](https://lovable.dev) and edited in code.
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## Run it locally
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
+git clone https://github.com/jyesthasingh/class-sync-jyestha
+cd class-sync-jyestha
 npm i
 npm run dev
 ```
+
+The app needs its own Supabase project. Copy your project's URL and publishable key into a local `.env`; server-side keys must never be committed.
+
+## Roadmap
+
+See [roadmap.md](roadmap.md). The prompt that started the project is in [docs/original-prompt.md](docs/original-prompt.md).
+
+## Author
+
+Jyestha Singh, MBA (Product Management minor), Alliance University, Bengaluru. [LinkedIn](https://www.linkedin.com/in/jyestha-singh-898bb5337/)
