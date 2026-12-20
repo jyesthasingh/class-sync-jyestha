@@ -1,5 +1,7 @@
 # ClassSync Notes
 
+**Live app:** [class-sync-jyestha.lovable.app](https://class-sync-jyestha.lovable.app) (open to use, no login)
+
 A shared, open class-notes repository for MBA students. One place where everyone's notes for a lecture are combined, so a student who missed a class (for example during placement season) can catch up without chasing five different people.
 
 I built ClassSync as a solo product: I interviewed classmates, defined the problem, wrote the requirements, shipped v1 and kept improving it from their feedback. This repository is the code behind it.
